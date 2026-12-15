@@ -1,0 +1,86 @@
+import time
+from collections import defaultdict
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.v1.router import api_router
+from app.core.config import get_settings
+from app.core.database import Base, SessionLocal, engine
+from app.services.seed_rules import seed_initial_metadata
+
+settings = get_settings()
+
+# In-memory sliding-window rate limiter with bounded IP pruning
+_rate_buckets: dict[str, list[float]] = defaultdict(list)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Production must rely on explicit Alembic migrations rather than auto create_all
+    if settings.APP_ENV.lower() != "production":
+        Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_initial_metadata(db)
+    finally:
+        db.close()
+    yield
+
+
+app = FastAPI(
+    title="TradeCheck AI API",
+    version="1.0.0",
+    description="AI-Powered International Trade Documentation & Compliance Intelligence Platform",
+    lifespan=lifespan,
+)
+
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.time()
+
+    if len(_rate_buckets) > 2000:
+        stale_ips = [ip for ip, ts in _rate_buckets.items() if not ts or now - ts[-1] >= 60.0]
+        for ip in stale_ips:
+            _rate_buckets.pop(ip, None)
+
+    window = _rate_buckets[client_ip]
+    _rate_buckets[client_ip] = [t for t in window if now - t < 60.0]
+    if len(_rate_buckets[client_ip]) >= settings.RATE_LIMIT_REQUESTS_PER_MINUTE:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"detail": "Rate limit exceeded. Please retry shortly."},
+        )
+    _rate_buckets[client_ip].append(now)
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+# Register CORSMiddleware LAST so it wraps outermost (including 429 rate limit responses)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Organisation-Id"],
+)
+
+
+@app.get("/health", tags=["System"])
+def health_check():
+    return {
+        "status": "ok",
+        "service": "TradeCheck AI Backend",
+        "environment": settings.APP_ENV,
+    }
+
+
+app.include_router(api_router, prefix=settings.API_V1_PREFIX)

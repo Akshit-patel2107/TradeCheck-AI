@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-unbounded: "Unbounded", system-ui, sans-serif;
+  --font-inter: "Inter", system-ui, sans-serif;
+  --font-jetbrains: "JetBrains Mono", ui-monospace, monospace;
+
+  --navy-900: #0A1A3A;
+  --navy-700: #17306B;
+  --teal-500: #14B8A6;
+  --teal-100: #CCFBF1;
+  --amber-500: #F59E0B;
+  --red-500: #EF4444;
+  --ink-600: #475569;
+  --mist-50: #F5F7FA;
+  --white: #FFFFFF;
+
+  /* Typography scale: strictly 3 heading sizes + 2 body sizes */
+  --text-h1: clamp(2rem, min(4.3vw, 5.8vh), 5rem);
+  --text-h2: clamp(1.5rem, 3vw, 2.75rem);
+  --text-h3: 1.05rem;
+  --text-body: clamp(0.95rem, 1.1vw, 1.25rem);
+  --text-body-sm: 0.875rem;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--mist-50);
+  color: var(--navy-900);
+  overflow-x: clip;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: clip;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Soft moving mist gradient fallback when no footage clips are present */
+@keyframes tcMistShift {
+  0% {
+    background-position: 0% 40%;
+  }
+  50% {
+    background-position: 100% 60%;
+  }
+  100% {
+    background-position: 0% 40%;
+  }
+}
+
+.tc-mist-fallback {
+  background-color: var(--mist-50);
+  background-image:
+    radial-gradient(circle at 18% 25%, rgba(20, 184, 166, 0.08) 0%, transparent 48%),
+    radial-gradient(circle at 82% 75%, rgba(10, 26, 58, 0.06) 0%, transparent 52%);
+  background-size: 160% 160%;
+  animation: tcMistShift 18s ease-in-out infinite;
+}
+
+/* Subtle 0.04 opacity film grain across page */
+.tc-film-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.04;
+  background-image: radial-gradient(rgba(10, 26, 58, 0.85) 0.65px, transparent 0.65px);
+  background-size: 3px 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
