@@ -33,27 +33,31 @@ export default function SettingsPage() {
         <SurfaceCard
           title={
             <span className="inline-flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-teal-600" />
+              <Building2 className="w-4 h-4 text-[var(--tc-teal)]" />
               Organisation Identity
             </span>
           }
         >
-          <div className="grid grid-cols-2 gap-4 text-xs">
-            <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-              <span className="text-slate-500">Organisation Name</span>
-              <p className="font-semibold text-slate-900 mt-1">{org?.name || activeOrg?.name}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="min-w-0 rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3.5">
+              <span className="text-[var(--tc-ink-muted)]">Organisation Name</span>
+              <p title={org?.name || activeOrg?.name || ""} className="font-semibold text-[var(--tc-ink)] mt-1 truncate">
+                {org?.name || activeOrg?.name}
+              </p>
             </div>
-            <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-              <span className="text-slate-500">Jurisdiction</span>
-              <p className="font-semibold text-slate-900 mt-1">{org?.country || "India"}</p>
+            <div className="min-w-0 rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3.5">
+              <span className="text-[var(--tc-ink-muted)]">Jurisdiction</span>
+              <p className="font-semibold text-[var(--tc-ink)] mt-1">{org?.country || "India"}</p>
             </div>
-            <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-              <span className="text-slate-500">DGFT IEC Code</span>
-              <p className="font-mono font-semibold text-slate-900 mt-1">{org?.iec_code || "Not set"}</p>
+            <div className="min-w-0 rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3.5">
+              <span className="text-[var(--tc-ink-muted)]">DGFT IEC Code</span>
+              <p className="font-mono font-semibold text-[var(--tc-ink)] mt-1 truncate">{org?.iec_code || "Not set"}</p>
             </div>
-            <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-              <span className="text-slate-500">Your Role</span>
-              <p className="font-semibold text-teal-700 mt-1 uppercase">{(org?.role || "").replace(/_/g, " ")}</p>
+            <div className="min-w-0 rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3.5">
+              <span className="text-[var(--tc-ink-muted)]">Your Role</span>
+              <p className="font-semibold text-[var(--tc-teal)] mt-1 uppercase truncate">
+                {(org?.role || "").replace(/_/g, " ")}
+              </p>
             </div>
           </div>
         </SurfaceCard>
@@ -61,25 +65,27 @@ export default function SettingsPage() {
         <SurfaceCard
           title={
             <span className="inline-flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-teal-600" />
+              <CreditCard className="w-4 h-4 text-[var(--tc-teal)]" />
               Subscription Tier &amp; Metering
             </span>
           }
         >
-          <div className="grid grid-cols-3 gap-3 text-xs">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <span className="text-slate-500">Plan Tier</span>
-              <p className="font-semibold text-base text-slate-900 mt-1">{org?.subscription?.plan_tier || "FREE"}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="min-w-0 p-3.5 rounded-[14px] bg-[var(--tc-surface-subtle)] border border-[var(--tc-border)]">
+              <span className="text-[var(--tc-ink-muted)]">Plan Tier</span>
+              <p className="font-semibold text-base text-[var(--tc-ink)] mt-1 truncate">
+                {org?.subscription?.plan_tier || "FREE"}
+              </p>
             </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <span className="text-slate-500">Monthly Doc Limit</span>
-              <p className="font-mono font-semibold text-base text-slate-900 mt-1 tabular-nums">
+            <div className="min-w-0 p-3.5 rounded-[14px] bg-[var(--tc-surface-subtle)] border border-[var(--tc-border)]">
+              <span className="text-[var(--tc-ink-muted)]">Monthly Doc Limit</span>
+              <p className="font-mono font-semibold text-base text-[var(--tc-ink)] mt-1 tabular-nums">
                 {org?.subscription?.monthly_doc_limit ?? 25}
               </p>
             </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <span className="text-slate-500">Seat Limit</span>
-              <p className="font-mono font-semibold text-base text-slate-900 mt-1 tabular-nums">
+            <div className="min-w-0 p-3.5 rounded-[14px] bg-[var(--tc-surface-subtle)] border border-[var(--tc-border)]">
+              <span className="text-[var(--tc-ink-muted)]">Seat Limit</span>
+              <p className="font-mono font-semibold text-base text-[var(--tc-ink)] mt-1 tabular-nums">
                 {org?.subscription?.seats_limit ?? 3}
               </p>
             </div>
@@ -90,12 +96,12 @@ export default function SettingsPage() {
       <SurfaceCard
         title={
           <span className="inline-flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-teal-600" />
+            <ShieldCheck className="w-4 h-4 text-[var(--tc-teal)]" />
             Active Security Guarantees
           </span>
         }
       >
-        <p className="text-xs leading-relaxed text-slate-600">
+        <p className="text-sm leading-relaxed text-[var(--tc-ink-body)]">
           All documents uploaded to this organisation are stored privately, accessed exclusively via short-lived HMAC signed URLs, sanitized against embedded prompt-injection patterns, and isolated at both the API dependency and PostgreSQL RLS layers.
         </p>
       </SurfaceCard>

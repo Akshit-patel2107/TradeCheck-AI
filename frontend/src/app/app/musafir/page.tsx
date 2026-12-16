@@ -928,69 +928,52 @@ export default function MusafirConsultantPage() {
     "not checked";
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F6F8FB] text-slate-900">
-      {/* TOP BAR: TradeCheck AI Logo + MUSAFIR AI + Status + Language + Settings + Return to Dashboard */}
-      <header className="relative z-30 flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-slate-200/85 bg-white/90 backdrop-blur-md px-2.5 py-1.5 sm:px-5">
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-transparent text-[var(--tc-ink)]">
+      {/* TOP BAR: Return to Dashboard + MUSAFIR AI + Status + EN/HI/GU + Settings + Intelligence */}
+      <header className="relative z-30 flex min-h-[60px] shrink-0 items-center justify-between gap-2 border-b border-[var(--tc-border)] bg-[var(--tc-surface)]/85 backdrop-blur-md px-3 py-2 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/app"
             aria-label="Return to Dashboard"
-            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:px-3"
+            className="tc-chip inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--tc-ink)] transition-colors hover:border-[var(--tc-teal)]"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" />
             <span className="hidden md:inline">Return to Dashboard</span>
           </Link>
 
-          {/* TradeCheck AI SVG Mark + Brand */}
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-            <svg
-              aria-hidden="true"
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              className="hidden shrink-0 sm:block"
-            >
-              <rect x="2" y="4" width="20" height="16" rx="3" stroke="#0A1A3A" strokeWidth="1.8" />
-              <path
-                d="M7.5 12.2L10.6 15.2L16.5 9"
-                stroke="#0D9488"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className="hidden whitespace-nowrap text-xs font-semibold tracking-tight text-slate-900 lg:inline">
-              TradeCheck AI
-            </span>
-            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-[#0A1A3A] px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="tc-chip inline-flex shrink-0 items-center whitespace-nowrap bg-[var(--tc-navy)] px-3 py-1 text-[11px] font-semibold tracking-wide text-white">
               MUSAFIR AI
             </span>
           </div>
 
           <span
-            className={`hidden items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium lg:inline-flex ${
+            className={`tc-chip hidden items-center gap-1.5 whitespace-nowrap border px-2.5 py-1 text-[11px] font-medium lg:inline-flex ${
               stageState === "connection unavailable"
-                ? "border-[#D85D5D]/35 bg-red-50 text-[#D85D5D]"
-                : wsConnected
-                  ? "border-[#DFE6ED] bg-[#EAF3FA] text-[#173B57]"
-                  : "border-[#DFE6ED] bg-[#F5F7FA] text-[#667789]"
+                ? "border-[var(--tc-red)]/35 bg-[var(--tc-red-soft)] text-[var(--tc-red)]"
+                : stageState === "speaking" || stageState === "listening"
+                  ? "border-[var(--tc-blue)]/35 bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]"
+                  : "border-[var(--tc-green)]/30 bg-[var(--tc-green-soft)] text-[var(--tc-green)]"
             }`}
           >
-            <Radio
-              className={`h-3 w-3 ${
+            <span
+              className={`h-2 w-2 rounded-full ${
                 stageState === "connection unavailable"
-                  ? "text-[#D85D5D]"
-                  : wsConnected
-                    ? "text-[#1769AA]"
-                    : "text-[#667789]"
+                  ? "bg-[var(--tc-red)]"
+                  : stageState === "speaking" || stageState === "listening"
+                    ? "bg-[var(--tc-blue)]"
+                    : "bg-[var(--tc-green)]"
               }`}
             />
             {stageState === "connection unavailable"
-              ? "Connection Unavailable"
-              : wsConnected
-                ? "Live Connected"
-                : "HTTP Sync"}
+              ? "Unavailable"
+              : stageState === "speaking"
+                ? "Speaking"
+                : stageState === "listening"
+                  ? "Listening"
+                  : wsConnected
+                    ? "Ready · Live"
+                    : "Ready"}
           </span>
         </div>
 
@@ -1005,56 +988,63 @@ export default function MusafirConsultantPage() {
             }}
             aria-expanded={showLangMenu}
             aria-label="Language Selector"
-            className="inline-flex min-h-[44px] max-w-[130px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA] sm:max-w-none sm:px-3"
+            className="tc-btn inline-flex min-h-[40px] max-w-[140px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] sm:max-w-none"
           >
-            <Languages className="h-4 w-4 shrink-0 text-[#1769AA]" />
+            <Languages className="h-4 w-4 shrink-0 text-[var(--tc-blue)]" />
             <span className="truncate">{activeLangOption.label}</span>
           </button>
 
           {showLangMenu && (
-            <div className="fixed right-2 top-16 z-50 w-[min(92vw,320px)] rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] p-3.5 shadow-xl sm:absolute sm:right-28 sm:top-12">
-              <div className="flex items-center justify-between border-b border-[#DFE6ED] pb-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#173B57]">
-                  Language Preference
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowLangMenu(false)}
-                  aria-label="Close language selector"
-                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded text-[#667789] hover:bg-[#F5F7FA]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="mt-2.5 space-y-1.5">
-                {LANGUAGE_OPTIONS.map((opt) => (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setShowLangMenu(false)} />
+              <div
+                role="dialog"
+                aria-label="Language Preference"
+                className="tc-enter fixed right-3 top-[68px] z-50 max-h-[calc(100dvh-88px)] w-[min(calc(100vw-24px),320px)] overflow-y-auto rounded-[20px] border border-[var(--tc-border)] bg-[var(--tc-surface)] p-4 shadow-xl sm:right-28"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--tc-border)] pb-2.5">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[var(--tc-ink)]">
+                    Language Preference
+                  </div>
                   <button
-                    key={opt.code}
                     type="button"
-                    onClick={() => void handleSelectLanguage(opt.code)}
-                    className={`flex min-h-[44px] w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors ${
-                      language === opt.code
-                        ? "border-[#1769AA] bg-[#1769AA] text-white"
-                        : "border-[#DFE6ED] bg-[#F5F7FA] text-[#172B3A] hover:border-[#1769AA]"
-                    }`}
+                    onClick={() => setShowLangMenu(false)}
+                    aria-label="Close language selector"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)]"
                   >
-                    <div>
-                      <div className="text-xs font-semibold">{opt.label}</div>
-                      <div
-                        className={`text-[10px] ${
-                          language === opt.code ? "text-[#EAF3FA]" : "text-[#667789]"
-                        }`}
-                      >
-                        {opt.hint}
-                      </div>
-                    </div>
-                    {language === opt.code && (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-white" />
-                    )}
+                    <X className="h-3.5 w-3.5" />
                   </button>
-                ))}
+                </div>
+                <div className="mt-3 space-y-1.5">
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => void handleSelectLanguage(opt.code)}
+                      className={`tc-indic-safe flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                        language === opt.code
+                          ? "border-[var(--tc-blue)] bg-[var(--tc-blue)] text-white"
+                          : "border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold">{opt.label}</div>
+                        <div
+                          className={`text-[10px] leading-relaxed ${
+                            language === opt.code ? "text-white/85" : "text-[var(--tc-ink-muted)]"
+                          }`}
+                        >
+                          {opt.hint}
+                        </div>
+                      </div>
+                      {language === opt.code && (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-white" />
+                      )}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {/* Settings Popover */}
@@ -1066,103 +1056,110 @@ export default function MusafirConsultantPage() {
             }}
             aria-expanded={showSettingsMenu}
             aria-label="Musafir Settings"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA]"
+            className="tc-btn inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
           >
-            <Settings className="h-4 w-4 text-[#1769AA]" />
+            <Settings className="h-4 w-4 text-[var(--tc-blue)]" />
             <span className="hidden lg:inline">Settings</span>
           </button>
 
           {showSettingsMenu && (
-            <div className="fixed right-2 top-16 z-50 w-[min(92vw,340px)] rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] p-4 shadow-xl sm:absolute sm:right-12 sm:top-12">
-              <div className="flex items-center justify-between border-b border-[#DFE6ED] pb-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#173B57]">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#1769AA]" />
-                  Consultation Settings
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setShowSettingsMenu(false)} />
+              <div
+                role="dialog"
+                aria-label="Consultation Settings"
+                className="tc-enter fixed right-3 top-[68px] z-50 max-h-[calc(100dvh-88px)] w-[min(calc(100vw-24px),340px)] overflow-y-auto rounded-[20px] border border-[var(--tc-border)] bg-[var(--tc-surface)] p-4 shadow-xl sm:right-12"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--tc-border)] pb-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--tc-ink)]">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
+                    Consultation Settings
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSettingsMenu(false)}
+                    aria-label="Close settings"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSettingsMenu(false)}
-                  aria-label="Close settings"
-                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded text-[#667789] hover:bg-[#F5F7FA]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
 
-              <div className="mt-3 space-y-3 text-xs">
-                {activeOrg && (
+                <div className="mt-3 space-y-3 text-xs">
+                  {activeOrg && (
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 font-semibold text-[var(--tc-ink)]">
+                        <Building2 className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
+                        Active Organisation
+                      </label>
+                      <select
+                        aria-label="Organisation"
+                        value={activeOrg.id}
+                        onChange={(e) => {
+                          switchOrganisation(e.target.value);
+                          qc.invalidateQueries();
+                        }}
+                        className="w-full min-h-[40px] rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2.5 py-2 text-xs text-[var(--tc-ink)]"
+                      >
+                        {organisations.map((org) => (
+                          <option key={org.id} value={org.id}>
+                            {org.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   <div>
-                    <label className="mb-1 flex items-center gap-1 font-semibold text-[#172B3A]">
-                      <Building2 className="h-3.5 w-3.5 text-[#1769AA]" />
-                      Active Organisation
+                    <label className="mb-1 block font-semibold text-[var(--tc-ink)]">
+                      Focus Transaction
                     </label>
                     <select
-                      aria-label="Organisation"
-                      value={activeOrg.id}
-                      onChange={(e) => {
-                        switchOrganisation(e.target.value);
-                        qc.invalidateQueries();
-                      }}
-                      className="w-full rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-2 text-xs text-[#172B3A]"
+                      aria-label="Focus Transaction"
+                      value={contextTxId}
+                      onChange={(e) => setContextTxId(e.target.value)}
+                      className="w-full min-h-[40px] rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2.5 py-2 text-xs text-[var(--tc-ink)]"
                     >
-                      {organisations.map((org) => (
-                        <option key={org.id} value={org.id}>
-                          {org.name}
+                      <option value="">All Organisation Workspace Records</option>
+                      {transactions.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.reference_code} — {t.title}
                         </option>
                       ))}
                     </select>
                   </div>
-                )}
 
-                <div>
-                  <label className="mb-1 block font-semibold text-[#172B3A]">
-                    Focus Transaction
+                  <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-2">
+                    <span className="font-medium text-[var(--tc-ink)]">Auto-Speak Replies</span>
+                    <input
+                      type="checkbox"
+                      checked={autoSpeak}
+                      onChange={(e) => {
+                        setAutoSpeak(e.target.checked);
+                        if (!e.target.checked) stopSpeechOutput(false);
+                      }}
+                    />
                   </label>
-                  <select
-                    aria-label="Focus Transaction"
-                    value={contextTxId}
-                    onChange={(e) => setContextTxId(e.target.value)}
-                    className="w-full rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-2 text-xs text-[#172B3A]"
-                  >
-                    <option value="">All Organisation Workspace Records</option>
-                    {transactions.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.reference_code} — {t.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
 
-                <label className="flex min-h-[40px] cursor-pointer items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-3 py-2">
-                  <span className="font-medium text-[#172B3A]">Auto-Speak Replies</span>
-                  <input
-                    type="checkbox"
-                    checked={autoSpeak}
-                    onChange={(e) => {
-                      setAutoSpeak(e.target.checked);
-                      if (!e.target.checked) stopSpeechOutput(false);
-                    }}
-                  />
-                </label>
+                  <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-2">
+                    <span className="font-medium text-[var(--tc-ink)]">Hands-Free Voice Barge-In</span>
+                    <input
+                      type="checkbox"
+                      checked={continuousMode}
+                      onChange={(e) => setContinuousMode(e.target.checked)}
+                    />
+                  </label>
 
-                <label className="flex min-h-[40px] cursor-pointer items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-3 py-2">
-                  <span className="font-medium text-[#172B3A]">Hands-Free Voice Barge-In</span>
-                  <input
-                    type="checkbox"
-                    checked={continuousMode}
-                    onChange={(e) => setContinuousMode(e.target.checked)}
-                  />
-                </label>
-
-                <div className="rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] p-2.5 text-[11px] text-[#667789]">
-                  <div>LLM: {statusInfo?.llm_provider || "deterministic_workspace_engine"}</div>
-                  <div>Voice: {statusInfo?.tts_provider || "edge_indian_neural"}</div>
-                  <div>STT: {statusInfo?.stt_provider || "local_faster_whisper"}</div>
-                  {lastTtfaMs !== null && <div>Measured TTFA: {lastTtfaMs} ms</div>}
-                  {lastInterruptMs !== null && <div>Measured Interrupt Stop: {lastInterruptMs} ms</div>}
+                  <div className="rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-2.5 text-[11px] text-[var(--tc-ink-muted)] space-y-0.5">
+                    <div>LLM: {statusInfo?.llm_provider || "deterministic_workspace_engine"}</div>
+                    <div>Voice: {statusInfo?.tts_provider || "edge_indian_neural"}</div>
+                    <div>STT: {statusInfo?.stt_provider || "local_faster_whisper"}</div>
+                    {lastTtfaMs !== null && <div>Measured TTFA: {lastTtfaMs} ms</div>}
+                    {lastInterruptMs !== null && <div>Measured Interrupt Stop: {lastInterruptMs} ms</div>}
+                  </div>
                 </div>
               </div>
-            </div>
+            </>
           )}
 
           {/* Toggle Secondary Intelligence Panel */}
@@ -1171,16 +1168,16 @@ export default function MusafirConsultantPage() {
             onClick={() => setShowIntelPanel((v) => !v)}
             aria-expanded={showIntelPanel}
             aria-label="Toggle Intelligence Panel"
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`tc-btn inline-flex min-h-[40px] items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold transition-colors ${
               showIntelPanel
-                ? "border-[#1769AA] bg-[#EAF3FA] text-[#173B57]"
-                : "border-[#DFE6ED] bg-[#FFFFFF] text-[#172B3A] hover:border-[#1769AA]"
+                ? "border-[var(--tc-blue)] bg-[var(--tc-blue-soft)] text-[var(--tc-navy)]"
+                : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
             }`}
           >
             {showIntelPanel ? (
-              <PanelRightClose className="h-4 w-4 text-[#1769AA]" />
+              <PanelRightClose className="h-4 w-4 text-[var(--tc-blue)]" />
             ) : (
-              <PanelRightOpen className="h-4 w-4 text-[#1769AA]" />
+              <PanelRightOpen className="h-4 w-4 text-[var(--tc-blue)]" />
             )}
             <span className="hidden sm:inline">Intelligence</span>
           </button>
@@ -1189,7 +1186,7 @@ export default function MusafirConsultantPage() {
 
       {/* BODY: Main Central Consultation Stage + Secondary Collapsible Intelligence Panel */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden p-3 sm:p-5">
+        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden p-3 sm:p-5">
           {/* Central Avatar / Voice Assistant Stage */}
           <div className="shrink-0">
             <VoiceAssistantStage
@@ -1243,15 +1240,15 @@ export default function MusafirConsultantPage() {
           <div
             aria-live="polite"
             aria-label="Conversation Transcript"
-            className="mt-3 flex min-h-[120px] flex-1 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-slate-200/85 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-4"
+            className="tc-card mt-3 flex min-h-[160px] lg:flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-5"
           >
             {messages.length === 0 ? (
               <div className="my-auto flex flex-col items-center py-2 text-center">
-                <p className="text-sm font-semibold text-[#173B57]">
+                <p className="text-sm font-semibold text-[var(--tc-ink)]">
                   Ask Musafir about documents, discrepancies, customs, or shipments
                 </p>
-                <p className="mt-1 max-w-lg text-xs text-[#667789]">
-                  Speak or type in English, Hindi, Hinglish, Gujarati, or Gujlish. Every verification
+                <p className="tc-indic-safe mt-1.5 max-w-lg text-xs text-[var(--tc-ink-muted)]">
+                  Speak or type in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish. Every verification
                   check reflects real uploaded workspace documents.
                 </p>
               </div>
@@ -1264,13 +1261,13 @@ export default function MusafirConsultantPage() {
                     className={`flex ${isUser ? "justify-end" : "justify-start"}`}
                   >
                     <div
-                      className={`max-w-[92%] rounded-2xl px-4 py-3 text-xs sm:max-w-[82%] sm:text-sm ${
+                      className={`max-w-[min(92%,720px)] sm:max-w-[min(82%,720px)] rounded-[20px] px-4 py-3 text-sm sm:text-[14px] ${
                         isUser
-                          ? "bg-[#173B57] text-white"
-                          : "border border-[#DFE6ED] bg-[#F5F7FA] text-[#172B3A]"
+                          ? "bg-[var(--tc-navy)] text-white shadow-sm"
+                          : "border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-body)]"
                       }`}
                     >
-                      <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+                      <div className="tc-indic-safe whitespace-pre-wrap break-words">{msg.content}</div>
 
                       {/* Structured Turn Cards (Document Checklist / Discrepancies / Shipments) */}
                       {!isUser &&
@@ -1372,34 +1369,34 @@ export default function MusafirConsultantPage() {
                         </div>
                       )}
 
-                      {/* Footer Metadata: Replay + Verification State + Sources + Uncertainty Note */}
+                      {/* Footer Metadata: Replay Chip + Verification State + Source Pills */}
                       {!isUser && (
-                        <div className="mt-2.5 space-y-1 border-t border-[#DFE6ED] pt-2 text-[11px] text-[#667789]">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="mt-3 space-y-2 border-t border-[var(--tc-border)] pt-2.5 text-[11px] text-[var(--tc-ink-muted)]">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => handleReplayMessage(msg)}
-                              className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-0.5 font-semibold text-[#172B3A] hover:border-[#1769AA] hover:text-[#1769AA]"
+                              className="tc-chip inline-flex min-h-[32px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1 font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-blue)]"
                             >
-                              <Volume2 className="h-3 w-3" />
+                              <Volume2 className="h-3.5 w-3.5" />
                               Replay
                             </button>
                             {msg.verification_status && (
-                              <span className="rounded bg-[#EAF3FA] px-2 py-0.5 font-semibold text-[#173B57]">
+                              <span className="tc-chip inline-flex min-h-[32px] items-center bg-[var(--tc-blue-soft)] border border-[var(--tc-blue)]/25 px-3 py-1 font-semibold text-[var(--tc-navy)]">
                                 Status: {msg.verification_status}
                               </span>
                             )}
                             {msg.citations?.map((c, idx) => (
                               <span
                                 key={idx}
-                                className="rounded border border-[#DFE6ED] bg-[#FFFFFF] px-2 py-0.5"
+                                className="tc-chip inline-flex min-h-[32px] items-center border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1 font-medium text-[var(--tc-ink-body)]"
                               >
                                 Source: {typeof c === "string" ? c : c.source}
                               </span>
                             ))}
                           </div>
                           {msg.uncertainty_note && (
-                            <p className="text-[10px] italic text-[#667789]">
+                            <p className="text-[11px] italic text-[var(--tc-ink-muted)]">
                               Note: {msg.uncertainty_note}
                             </p>
                           )}
@@ -1413,17 +1410,17 @@ export default function MusafirConsultantPage() {
             <div ref={transcriptEndRef} />
           </div>
 
-          {/* BOTTOM CONTROLS BAR (All Touch Targets >= 44px) */}
-          <div className="mt-3 shrink-0 rounded-2xl border border-[#DFE6ED] bg-[#FFFFFF] p-2.5 shadow-sm sm:p-3">
+          {/* FLOATING COMPOSER BAR + SUGGESTION CHIPS */}
+          <div className="tc-card mt-3 shrink-0 p-3 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleMicToggle}
                 aria-label={stageState === "listening" ? "Stop Recording" : "Start Speaking"}
-                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white transition-colors ${
+                className={`tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 px-4 text-xs font-semibold text-white ${
                   stageState === "listening"
-                    ? "bg-[#39A9C9] ring-4 ring-[#EAF3FA]"
-                    : "bg-[#1769AA] hover:bg-[#173B57]"
+                    ? "bg-[var(--tc-blue-sky)] tc-mic-pulse"
+                    : "bg-[var(--tc-blue)] hover:bg-[var(--tc-navy)]"
                 }`}
               >
                 {stageState === "listening" ? (
@@ -1444,7 +1441,7 @@ export default function MusafirConsultantPage() {
                   type="button"
                   onClick={() => stopSpeechOutput(true)}
                   aria-label="Interrupt Musafir"
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D85D5D]/40 bg-red-50 px-3 text-xs font-semibold text-[#D85D5D] hover:bg-red-100"
+                  className="tc-btn inline-flex h-[44px] shrink-0 items-center gap-1.5 border border-[var(--tc-red)]/40 bg-[var(--tc-red-soft)] px-3 text-xs font-semibold text-[var(--tc-red)]"
                 >
                   <Square className="h-3.5 w-3.5" />
                   <span>Interrupt</span>
@@ -1456,7 +1453,7 @@ export default function MusafirConsultantPage() {
                   e.preventDefault();
                   void sendTurn(undefined, "text");
                 }}
-                className="flex min-w-[180px] flex-1 items-center gap-2"
+                className="flex min-w-0 flex-1 items-center gap-2"
               >
                 <input
                   value={input}
@@ -1469,13 +1466,13 @@ export default function MusafirConsultantPage() {
                         ? "Gujlish ma puchho (shipment, GST, documents)..."
                         : "Ask Musafir in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish..."
                   }
-                  className="min-h-[44px] w-full rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] px-3.5 text-sm text-[#172B3A] focus:border-[#1769AA] focus:bg-[#FFFFFF] focus:outline-none"
+                  className="tc-indic-safe h-[44px] min-w-0 w-full rounded-[12px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3.5 text-sm text-[var(--tc-ink)] focus:border-[var(--tc-blue)] focus:bg-[var(--tc-surface)] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={stageState === "processing" || !input.trim()}
                   aria-label="Send message"
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1769AA] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#173B57] disabled:opacity-45"
+                  className="tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 bg-[var(--tc-navy)] px-4 text-xs font-semibold text-white hover:bg-[var(--tc-navy-700)] disabled:opacity-45"
                 >
                   {stageState === "processing" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1492,9 +1489,9 @@ export default function MusafirConsultantPage() {
                 disabled={!latestAssistant}
                 aria-label="Replay Last Response"
                 title="Replay Last Response"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA] disabled:opacity-40"
+                className="tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] disabled:opacity-40"
               >
-                <RotateCcw className="h-4 w-4 text-[#1769AA]" />
+                <RotateCcw className="h-4 w-4 text-[var(--tc-blue)]" />
                 <span className="hidden md:inline">Replay</span>
               </button>
 
@@ -1506,10 +1503,10 @@ export default function MusafirConsultantPage() {
                   if (!next) stopSpeechOutput(false);
                 }}
                 aria-label={autoSpeak ? "Mute Voice" : "Unmute Voice"}
-                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border px-2.5 text-xs font-semibold ${
+                className={`tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center border px-3 text-xs font-semibold ${
                   autoSpeak
-                    ? "border-[#1769AA]/35 bg-[#EAF3FA] text-[#173B57]"
-                    : "border-[#DFE6ED] bg-[#FFFFFF] text-[#667789]"
+                    ? "border-[var(--tc-blue)]/35 bg-[var(--tc-blue-soft)] text-[var(--tc-navy)]"
+                    : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)]"
                 }`}
               >
                 {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -1520,21 +1517,21 @@ export default function MusafirConsultantPage() {
                 onClick={() => void handleNewConversation()}
                 aria-label="New Conversation"
                 title="Start New Conversation"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA]"
+                className="tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
               >
-                <Plus className="h-4 w-4 text-[#1769AA]" />
+                <Plus className="h-4 w-4 text-[var(--tc-blue)]" />
                 <span className="hidden xl:inline">New Chat</span>
               </button>
             </div>
 
-            {/* Contextual Quick Prompts */}
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            {/* Suggestion Chips */}
+            <div className="mt-3 flex flex-wrap gap-2">
               {QUICK_PROMPTS[language].map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => void sendTurn(p, "text")}
-                  className="rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-1 text-[11px] font-medium text-[#172B3A] hover:border-[#1769AA] hover:bg-[#EAF3FA]"
+                  className="tc-indic-safe rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3.5 py-1.5 text-left text-xs font-medium text-[var(--tc-ink-body)] hover:border-[var(--tc-blue)] hover:bg-[var(--tc-blue-soft)] transition-colors max-w-full"
                 >
                   {p}
                 </button>

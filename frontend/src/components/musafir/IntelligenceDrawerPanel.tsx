@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  ChevronsRight,
   FileCheck2,
   Ship,
   Upload,
@@ -113,30 +114,61 @@ export function IntelligenceDrawerPanel({
   const uploadHref = vstate?.upload_href || "/app/documents";
 
   const panelInner = (
-    <div className="flex h-full flex-col bg-[#FFFFFF]">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
+    <div className="flex h-full flex-col bg-[var(--tc-surface)]">
+      {/* Header with >> Collapse Button (Ref 3 Info Panel) */}
+      <div className="flex items-center justify-between border-b border-[var(--tc-border)] px-4 py-3.5">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">Trade Intelligence Panel</h2>
-          <p className="text-[11px] text-slate-500">
-            Live workspace records
-            {pulse?.is_demo ? " · Includes labelled DEMO dataset" : ""}
+          <h2 className="text-[15px] font-semibold text-[var(--tc-ink)]">Info · Intelligence</h2>
+          <p className="text-[11px] text-[var(--tc-ink-muted)]">
+            Live context &amp; sources
+            {pulse?.is_demo ? " · DEMO dataset" : ""}
           </p>
         </div>
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Close Intelligence Panel"
-          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          title="Collapse Intelligence Panel"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)] hover:text-[var(--tc-ink)]"
         >
-          <X className="h-4 w-4" />
+          <ChevronsRight className="hidden h-4 w-4 lg:block" />
+          <X className="h-4 w-4 lg:hidden" />
         </button>
       </div>
 
-      {/* Section Tabs (wrapped cleanly so all 5 stay visible without horizontal clipping) */}
+      {/* Conversation Context + Linked Transaction + Tags Strip */}
+      {vstate && (
+        <div className="border-b border-[var(--tc-border)] bg-[var(--tc-surface-subtle)]/55 px-4 py-3 text-[11px] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--tc-ink-muted)]">Linked Transaction</span>
+            {vstate.transaction_ref ? (
+              <Link href={uploadHref} className="font-mono font-semibold text-[var(--tc-blue)] hover:underline">
+                {vstate.transaction_ref}
+              </Link>
+            ) : (
+              <span className="font-medium text-[var(--tc-ink)]">All Org Records</span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <span className="tc-chip bg-[var(--tc-surface)] border border-[var(--tc-border)] px-2 py-0.5 text-[10px] font-medium text-[var(--tc-ink-body)]">
+              Docs: {vstate.documents_count}
+            </span>
+            <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2 py-0.5 text-[10px] font-medium text-[var(--tc-red)]">
+              Discrepancies: {vstate.discrepancies_count}
+            </span>
+            {pulse?.is_demo && (
+              <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 px-2 py-0.5 text-[10px] font-semibold text-[#9C6812]">
+                DEMO
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Section Tabs (wrapped cleanly so all 5 stay visible) */}
       <nav
         aria-label="Intelligence Categories"
-        className="flex flex-wrap gap-1 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2"
+        className="flex flex-wrap gap-1 border-b border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-2"
       >
         {[
           { id: "docs" as PanelTab, label: "Docs", icon: FileCheck2 },
@@ -152,13 +184,13 @@ export function IntelligenceDrawerPanel({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+              className={`tc-chip inline-flex min-h-[30px] items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold transition-all ${
                 active
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "bg-white text-slate-600 hover:text-slate-900 border border-slate-200/80"
+                  ? "bg-[var(--tc-navy)] text-white shadow-sm"
+                  : "bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)] border border-[var(--tc-border)]"
               }`}
             >
-              <Icon className={`h-3 w-3 ${active ? "text-teal-400" : "text-slate-500"}`} />
+              <Icon className={`h-3 w-3 ${active ? "text-[var(--tc-teal-bright)]" : ""}`} />
               <span>{item.label}</span>
             </button>
           );
@@ -166,9 +198,9 @@ export function IntelligenceDrawerPanel({
       </nav>
 
       {/* Content */}
-      <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs text-[#172B3A]">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 pb-6 lg:pb-4 text-xs text-[var(--tc-ink)]">
         {isLoading && !pulse && (
-          <div className="rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] p-4 text-[#667789]">
+          <div className="rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-4 text-[var(--tc-ink-muted)]">
             Loading live workspace verification data...
           </div>
         )}
@@ -176,17 +208,17 @@ export function IntelligenceDrawerPanel({
         {tab === "docs" && (
           <>
             {/* Document Verification Checklist Card */}
-            <div className="rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] p-3.5">
+            <div className="rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#173B57]">Document Verification Checklist</span>
+                <span className="min-w-0 truncate font-semibold text-[var(--tc-ink)]">Document Checklist</span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                  className={`tc-chip px-2 py-0.5 text-[10px] font-semibold uppercase ${
                     vstate?.status === "verified successfully"
-                      ? "bg-[#21865B]/15 text-[#21865B]"
+                      ? "bg-[var(--tc-green-soft)] text-[var(--tc-green)]"
                       : vstate?.status === "discrepancies detected" ||
                           vstate?.status === "verification failed"
-                        ? "bg-[#D85D5D]/15 text-[#D85D5D]"
-                        : "bg-[#EAF3FA] text-[#1769AA]"
+                        ? "bg-[var(--tc-red-soft)] text-[var(--tc-red)]"
+                        : "bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]"
                   }`}
                 >
                   {vstate?.status || "not checked"}
@@ -201,28 +233,28 @@ export function IntelligenceDrawerPanel({
                 ]).map((row) => (
                   <div
                     key={row.document_type}
-                    className="flex items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-2"
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#172B3A]">
-                        {row.document_type}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 font-semibold text-[var(--tc-ink)]">
+                        <span className="truncate" title={row.document_type}>{row.document_type}</span>
                         {row.is_demo && (
-                          <span className="ml-1.5 rounded bg-[#EAF3FA] px-1.5 py-0.5 text-[9px] font-bold text-[#1769AA]">
+                          <span className="tc-chip bg-[var(--tc-blue-soft)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--tc-blue)]">
                             DEMO
                           </span>
                         )}
                       </div>
-                      <div className="truncate text-[11px] text-[#667789]">
+                      <div title={row.filename || row.status} className="truncate text-[11px] text-[var(--tc-ink-muted)]">
                         {row.filename || row.status}
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                      className={`tc-chip px-2 py-0.5 text-[10px] font-semibold ${
                         row.verification === "verified"
-                          ? "bg-[#21865B]/10 text-[#21865B]"
+                          ? "bg-[var(--tc-green-soft)] text-[var(--tc-green)]"
                           : row.verification === "discrepancies detected"
-                            ? "bg-[#D85D5D]/10 text-[#D85D5D]"
-                            : "bg-[#F5F7FA] text-[#667789]"
+                            ? "bg-[var(--tc-red-soft)] text-[var(--tc-red)]"
+                            : "bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)]"
                       }`}
                     >
                       {row.verification}
@@ -234,7 +266,7 @@ export function IntelligenceDrawerPanel({
               <div className="mt-3">
                 <Link
                   href={uploadHref}
-                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#1769AA] px-3 py-2 text-xs font-semibold text-white hover:bg-[#173B57]"
+                  className="tc-btn inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 bg-[var(--tc-blue)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--tc-navy)]"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>Upload Documents</span>
@@ -468,18 +500,24 @@ export function IntelligenceDrawerPanel({
       {/* Desktop Sidebar */}
       <aside
         aria-label="Trade Intelligence Sidebar"
-        className="hidden h-full w-[360px] shrink-0 border-l border-[#DFE6ED] bg-[#FFFFFF] lg:block xl:w-[390px]"
+        className="hidden h-full w-[360px] shrink-0 border-l border-[var(--tc-border)] bg-[var(--tc-surface)] lg:block xl:w-[390px]"
       >
         {panelInner}
       </aside>
 
       {/* Mobile / Tablet Bottom Sheet */}
-      <aside
-        aria-label="Trade Intelligence Bottom Sheet"
-        className="fixed inset-x-0 bottom-0 z-50 flex h-[72vh] flex-col rounded-t-2xl border-t border-[#DFE6ED] bg-[#FFFFFF] shadow-2xl lg:hidden"
+      <div
+        onClick={onCloseMobile}
+        className="fixed inset-0 z-50 flex items-end bg-[var(--tc-navy)]/40 backdrop-blur-[2px] lg:hidden"
       >
-        {panelInner}
-      </aside>
+        <aside
+          aria-label="Trade Intelligence Bottom Sheet"
+          onClick={(e) => e.stopPropagation()}
+          className="flex h-[78dvh] w-full flex-col overflow-hidden rounded-t-[24px] border-t border-[var(--tc-border)] bg-[var(--tc-surface)] shadow-2xl"
+        >
+          {panelInner}
+        </aside>
+      </div>
     </>
   );
 }

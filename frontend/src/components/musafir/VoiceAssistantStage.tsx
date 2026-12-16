@@ -48,48 +48,48 @@ const STATE_STYLES: Record<
 > = {
   ready: {
     label: "Ready",
-    dotCls: "bg-[#1769AA]",
-    pillCls: "bg-[#EAF3FA] text-[#173B57] border-[#DFE6ED]",
+    dotCls: "bg-[var(--tc-green)]",
+    pillCls: "bg-[var(--tc-green-soft)] text-[var(--tc-green)] border-[var(--tc-green)]/25",
   },
   listening: {
     label: "Listening",
-    dotCls: "bg-[#39A9C9]",
-    pillCls: "bg-[#EAF3FA] text-[#1769AA] border-[#39A9C9]",
+    dotCls: "bg-[var(--tc-blue-sky)]",
+    pillCls: "bg-[var(--tc-blue-soft)] text-[var(--tc-blue)] border-[var(--tc-blue)]/35",
   },
   processing: {
     label: "Processing",
-    dotCls: "bg-[#D99A32]",
-    pillCls: "bg-amber-50 text-[#172B3A] border-[#D99A32]/40",
+    dotCls: "bg-[var(--tc-amber)]",
+    pillCls: "bg-[var(--tc-amber-soft)] text-[#8A5B0C] border-[var(--tc-amber)]/40",
   },
   speaking: {
     label: "Speaking",
-    dotCls: "bg-[#1769AA]",
-    pillCls: "bg-[#EAF3FA] text-[#1769AA] border-[#1769AA]/40",
+    dotCls: "bg-[var(--tc-blue)]",
+    pillCls: "bg-[var(--tc-blue-soft)] text-[var(--tc-blue)] border-[var(--tc-blue)]/35",
   },
   interrupted: {
     label: "Interrupted",
-    dotCls: "bg-[#D99A32]",
-    pillCls: "bg-amber-50 text-[#172B3A] border-[#D99A32]/50",
+    dotCls: "bg-[var(--tc-amber)]",
+    pillCls: "bg-[var(--tc-amber-soft)] text-[#8A5B0C] border-[var(--tc-amber)]/40",
   },
   "connection unavailable": {
     label: "Connection Unavailable",
-    dotCls: "bg-[#D85D5D]",
-    pillCls: "bg-red-50 text-[#D85D5D] border-[#D85D5D]/40",
+    dotCls: "bg-[var(--tc-red)]",
+    pillCls: "bg-[var(--tc-red-soft)] text-[var(--tc-red)] border-[var(--tc-red)]/35",
   },
 };
 
 function verificationBadgeColor(status: string): string {
   switch (status) {
     case "verified successfully":
-      return "bg-[#21865B]/10 text-[#21865B] border-[#21865B]/30";
+      return "bg-[var(--tc-green-soft)] text-[var(--tc-green)] border-[var(--tc-green)]/30";
     case "discrepancies detected":
     case "verification failed":
-      return "bg-[#D85D5D]/10 text-[#D85D5D] border-[#D85D5D]/30";
+      return "bg-[var(--tc-red-soft)] text-[var(--tc-red)] border-[var(--tc-red)]/35 shadow-sm";
     case "documents pending":
     case "verification in progress":
-      return "bg-[#D99A32]/12 text-[#9A6712] border-[#D99A32]/35";
+      return "bg-[var(--tc-amber-soft)] text-[#9C6812] border-[var(--tc-amber)]/35";
     default:
-      return "bg-[#F5F7FA] text-[#667789] border-[#DFE6ED]";
+      return "bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)] border-[var(--tc-border)]";
   }
 }
 
@@ -118,6 +118,7 @@ export function VoiceAssistantStage({
   onUnlockTavusAudio,
 }: VoiceAssistantStageProps) {
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [forceVoiceOrb, setForceVoiceOrb] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -132,45 +133,52 @@ export function VoiceAssistantStage({
     onSyncTavusMedia?.();
   }, [onSyncTavusMedia, tavusStatus, tavusRemoteVideoReady]);
 
+  useEffect(() => {
+    if (tavusStatus === "loading" || tavusStatus === "connected") {
+      setForceVoiceOrb(false);
+    }
+  }, [tavusStatus]);
+
   const meta = STATE_STYLES[stageState] || STATE_STYLES.ready;
   const activeBands = audioBands.length === 24 ? audioBands : new Array(24).fill(0);
   const startHandler = onStartTavus ?? onRetryAvatar;
   const orbScale = reducedMotion ? 1 : 1 + Math.min(0.14, audioEnergy * 0.16);
-  const isCustomTavusStage = tavusStatus === "loading" || tavusStatus === "connected";
+  const isCustomTavusStage = (tavusStatus === "loading" || tavusStatus === "connected") && !forceVoiceOrb;
 
   return (
     <section
       aria-label="Musafir Voice and Digital Consultant Stage"
-      className="relative flex w-full flex-col items-center justify-center rounded-2xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"
+      className="tc-card relative flex w-full flex-col items-center justify-center p-4 sm:p-5"
+      style={{
+        background: "linear-gradient(155deg, #FFFFFF 0%, #F7FAFC 58%, #EAF3FA 100%)",
+      }}
     >
-      {/* Top Status Strip */}
+      {/* Top Status Strip + Floating Top-Right Docs Alert Pill */}
       <div className="flex w-full flex-wrap items-center justify-between gap-2 pb-3">
         <div
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${meta.pillCls}`}
+          className={`tc-chip inline-flex items-center gap-2 border px-3 py-1 text-xs font-semibold ${meta.pillCls}`}
         >
-          <span className={`h-2 w-2 rounded-full ${meta.dotCls}`} />
+          <span className={`h-2 w-2 rounded-full shrink-0 ${meta.dotCls}`} />
           <span>{meta.label}</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center rounded-full border px-3 py-1 text-[11px] font-semibold capitalize ${verificationBadgeColor(
-              verificationStatus
-            )}`}
-          >
-            Docs: {verificationStatus}
-          </span>
-        </div>
+        <span
+          title={`Docs: ${verificationStatus}`}
+          className={`tc-chip inline-flex max-w-[200px] sm:max-w-none items-center gap-1.5 border px-3 py-1 text-[11px] font-semibold capitalize ${verificationBadgeColor(
+            verificationStatus
+          )}`}
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+          <span className="truncate">Docs: {verificationStatus}</span>
+        </span>
       </div>
 
-      {/* Central Stage: Standalone Custom Daily WebRTC Tavus Replica (NO meeting UI, NO webcam preview, NO iframe) */}
+      {/* Central Stage */}
       {isCustomTavusStage ? (
         <div className="flex w-full max-w-2xl flex-col items-center gap-3">
-          {/* Remote Replica Audio Output (hidden element, separate from muted video) */}
           <audio ref={tavusAudioRef} autoPlay playsInline className="hidden" />
 
-          {/* Clean Editorial TradeCheck Frame rendering ONLY the Remote Tavus Replica Video Track */}
-          <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-2xl border border-[#DFE6ED] bg-[#F5F7FA] sm:h-[360px]">
+          <div className="relative flex h-[250px] w-full items-center justify-center overflow-hidden rounded-[20px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] sm:h-[310px]">
             <video
               ref={tavusVideoRef}
               aria-label="MUSAFIR AI Live Digital Consultant"
@@ -186,14 +194,14 @@ export function VoiceAssistantStage({
               <div
                 role="status"
                 aria-live="polite"
-                className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#F5F7FA] px-4 text-center"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--tc-surface-subtle)] px-4 text-center"
               >
-                <Loader2 className="h-8 w-8 animate-spin text-[#1769AA]" />
+                <Loader2 className="h-8 w-8 animate-spin text-[var(--tc-blue)]" />
                 <div>
-                  <p className="text-sm font-semibold text-[#172B3A]">
+                  <p className="text-sm font-semibold text-[var(--tc-ink)]">
                     Connecting MUSAFIR AI consultant...
                   </p>
-                  <p className="mt-1 text-xs text-[#667789]">
+                  <p className="mt-1 text-xs text-[var(--tc-ink-muted)]">
                     Preparing real-time voice and digital human video stream.
                   </p>
                 </div>
@@ -201,15 +209,14 @@ export function VoiceAssistantStage({
             )}
           </div>
 
-          {/* Minimal Standalone Controls Outside the Avatar */}
           <div className="flex flex-wrap items-center justify-center gap-2">
             {tavusAudioBlocked && (
               <button
                 type="button"
                 onClick={onUnlockTavusAudio}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#39A9C9] bg-[#EAF3FA] px-3.5 py-1.5 text-xs font-semibold text-[#173B57] transition-colors hover:bg-[#39A9C9]/15"
+                className="tc-btn inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--tc-blue-sky)] bg-[var(--tc-blue-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--tc-ink)]"
               >
-                <Volume2 className="h-3.5 w-3.5 text-[#1769AA]" />
+                <Volume2 className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
                 Enable Audio
               </button>
             )}
@@ -218,20 +225,20 @@ export function VoiceAssistantStage({
               type="button"
               onClick={onToggleTavusMute}
               aria-pressed={tavusMicMuted}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`tc-btn inline-flex min-h-[40px] items-center gap-1.5 border px-3.5 py-1.5 text-xs font-semibold ${
                 tavusMicMuted
-                  ? "border-[#D99A32]/50 bg-amber-50 text-[#172B3A] hover:border-[#D99A32]"
-                  : "border-[#DFE6ED] bg-[#FFFFFF] text-[#172B3A] hover:border-[#1769AA]"
+                  ? "border-[var(--tc-amber)]/50 bg-[var(--tc-amber-soft)] text-[var(--tc-ink)]"
+                  : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
               }`}
             >
               {tavusMicMuted ? (
                 <>
-                  <MicOff className="h-3.5 w-3.5 text-[#D99A32]" />
+                  <MicOff className="h-3.5 w-3.5 text-[var(--tc-amber)]" />
                   Unmute
                 </>
               ) : (
                 <>
-                  <Mic className="h-3.5 w-3.5 text-[#1769AA]" />
+                  <Mic className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
                   Mute
                 </>
               )}
@@ -240,150 +247,163 @@ export function VoiceAssistantStage({
             <button
               type="button"
               onClick={onEndTavus}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] px-3.5 py-1.5 text-xs font-semibold text-[#D85D5D] transition-colors hover:border-[#D85D5D] hover:bg-red-50/40"
+              className="tc-btn inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--tc-red)] hover:border-[var(--tc-red)] hover:bg-[var(--tc-red-soft)]"
             >
               <PhoneOff className="h-3.5 w-3.5" />
               End Conversation
             </button>
           </div>
         </div>
-      ) : tavusStatus === "idle" ? (
-        <div className="flex h-[240px] w-full max-w-xl flex-col items-center justify-center gap-3 rounded-2xl border border-[#DFE6ED] bg-[#F5F7FA] px-5 text-center sm:h-[280px]">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#DFE6ED] bg-[#FFFFFF] text-[#1769AA] shadow-sm">
+      ) : tavusStatus === "idle" && !forceVoiceOrb ? (
+        <div className="flex min-h-[204px] w-full max-w-lg flex-col items-center justify-center gap-3 rounded-[20px] border border-[var(--tc-border)] bg-[var(--tc-surface)]/95 px-5 py-5 text-center">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]">
             <PhoneCall className="h-5 w-5" />
           </div>
           <div className="max-w-md">
-            <p className="text-sm font-semibold text-[#172B3A]">MUSAFIR AI Trade Consultant</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#667789]">
-              Start a live face-to-face voice consultation with MUSAFIR, or continue using the
-              text composer below.
+            <p className="text-sm font-semibold text-[var(--tc-ink)]">MUSAFIR AI Trade Consultant</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--tc-ink-muted)]">
+              Start a live face-to-face consultation with MUSAFIR, or switch to the calm voice orb below.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={startHandler}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#1769AA] bg-[#1769AA] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#173B57]"
-          >
-            <PhoneCall className="h-3.5 w-3.5" />
-            Start Conversation
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={startHandler}
+              className="tc-btn inline-flex min-h-[44px] items-center gap-2 bg-[var(--tc-blue)] px-5 py-2 text-xs font-semibold text-white hover:bg-[var(--tc-navy)]"
+            >
+              <PhoneCall className="h-3.5 w-3.5" />
+              Start Conversation
+            </button>
+            <button
+              type="button"
+              onClick={() => setForceVoiceOrb(true)}
+              className="tc-btn inline-flex min-h-[44px] items-center gap-2 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-4 py-2 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-teal)]"
+            >
+              Voice-Only Mode
+            </button>
+          </div>
         </div>
-      ) : tavusStatus === "error" ? (
+      ) : tavusStatus === "error" && !forceVoiceOrb ? (
         <div
           role="alert"
-          className="flex h-[240px] w-full max-w-xl flex-col items-center justify-center gap-3 rounded-2xl border border-[#D85D5D]/40 bg-red-50/50 px-5 text-center sm:h-[270px]"
+          className="flex min-h-[204px] w-full max-w-lg flex-col items-center justify-center gap-3 rounded-[20px] border border-[var(--tc-red)]/25 bg-[var(--tc-surface)]/95 px-5 py-5 text-center"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#D85D5D] text-white">
-            <AlertCircle className="h-6 w-6" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--tc-red)] text-white shadow-sm">
+            <AlertCircle className="h-5 w-5" />
           </div>
           <div className="max-w-md">
-            <p className="text-sm font-semibold text-[#172B3A]">
+            <p className="text-sm font-semibold text-[var(--tc-ink)]">
               Live Avatar Session Unavailable
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-[#667789]">
+            <p className="mt-1 text-xs leading-relaxed text-[var(--tc-ink-muted)]">
               {tavusError ||
-                "Could not establish the live MUSAFIR video stream right now. You can retry below or continue using text chat."}
+                "Live video stream is unavailable right now. Start a conversation again or switch to voice-only mode."}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={startHandler}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#1769AA] bg-[#1769AA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#173B57]"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Start Conversation
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={startHandler}
+              className="tc-btn inline-flex min-h-[44px] items-center gap-2 bg-[var(--tc-blue)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--tc-navy)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Start Conversation
+            </button>
+            <button
+              type="button"
+              onClick={() => setForceVoiceOrb(true)}
+              className="tc-btn inline-flex min-h-[44px] items-center gap-2 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-4 py-2 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-teal)]"
+            >
+              <Mic className="h-3.5 w-3.5 text-[var(--tc-teal)]" />
+              Voice-Only Mode
+            </button>
+          </div>
         </div>
       ) : adapter.isVideoHuman && videoReady ? (
-        <div className="relative flex h-[280px] w-full max-w-xl items-center justify-center overflow-hidden rounded-2xl border border-[#DFE6ED] bg-[#F5F7FA] sm:h-[340px]">
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            className="h-full w-full object-cover object-top"
-          />
+        <div className="relative flex h-[260px] w-full max-w-xl items-center justify-center overflow-hidden rounded-[20px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] sm:h-[320px]">
+          <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover object-top" />
         </div>
       ) : (
-        <div className="flex w-full flex-col items-center justify-center py-4 sm:py-6">
-          {/* Branded Geometric Acoustic Orb (Zero Pretend Human Face) */}
-          <div className="relative flex h-36 w-36 items-center justify-center sm:h-44 sm:w-44">
+        <div className="flex w-full flex-col items-center justify-center py-3 sm:py-4">
+          {/* Calm Acoustic Voice Orb */}
+          <div className="relative flex h-32 w-32 items-center justify-center sm:h-36 sm:w-36">
             <div
               aria-hidden="true"
               style={{ transform: `scale(${orbScale})` }}
               className={`absolute inset-0 rounded-full border transition-transform duration-150 ${
                 stageState === "speaking" || stageState === "listening"
-                  ? "border-[#39A9C9]/60 bg-[#EAF3FA]"
+                  ? "border-[var(--tc-blue-sky)]/60 bg-[var(--tc-blue-soft)]"
                   : stageState === "connection unavailable"
-                    ? "border-[#D85D5D]/40 bg-red-50/60"
-                    : "border-[#DFE6ED] bg-[#F5F7FA]"
+                    ? "border-[var(--tc-red)]/40 bg-[var(--tc-red-soft)]"
+                    : "border-[var(--tc-border)] bg-[var(--tc-surface)]"
               }`}
             />
             <div
               aria-hidden="true"
-              className={`relative flex h-24 w-24 items-center justify-center rounded-full border shadow-sm sm:h-28 sm:w-28 ${
+              className={`relative flex h-20 w-20 items-center justify-center rounded-full border shadow-sm sm:h-24 sm:w-24 ${
                 stageState === "listening"
-                  ? "border-[#39A9C9] bg-[#1769AA] text-white"
+                  ? "border-[var(--tc-blue-sky)] bg-[var(--tc-blue)] text-white"
                   : stageState === "speaking"
-                    ? "border-[#1769AA] bg-[#173B57] text-white"
+                    ? "border-[var(--tc-navy)] bg-[var(--tc-navy)] text-white"
                     : stageState === "connection unavailable"
-                      ? "border-[#D85D5D] bg-[#D85D5D] text-white"
-                      : "border-[#DFE6ED] bg-[#FFFFFF] text-[#1769AA]"
+                      ? "border-[var(--tc-red)] bg-[var(--tc-red)] text-white"
+                      : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-blue)]"
               }`}
             >
               {stageState === "connection unavailable" ? (
-                <AlertCircle className="h-9 w-9" />
+                <AlertCircle className="h-8 w-8" />
               ) : stageState === "speaking" ? (
-                <Volume2 className="h-9 w-9" />
+                <Volume2 className="h-8 w-8" />
               ) : (
-                <Mic className="h-9 w-9" />
+                <Mic className="h-8 w-8" />
               )}
             </div>
           </div>
 
-          {/* Real Audio-Driven Waveform Bars */}
+          {/* Live Audio Waveform */}
           <div
             role="meter"
             aria-label="Live Audio Waveform"
             aria-valuenow={Math.round(audioEnergy * 100)}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-4 flex h-10 items-end justify-center gap-1 px-2"
+            className="mt-3 flex h-9 items-end justify-center gap-1 px-2"
           >
             {activeBands.map((amp, i) => {
               const isLive = stageState === "listening" || stageState === "speaking";
-              const px = isLive
-                ? Math.max(4, Math.round(4 + amp * (reducedMotion ? 10 : 32)))
-                : 4;
+              const px = isLive ? Math.max(4, Math.round(4 + amp * (reducedMotion ? 10 : 28))) : 4;
               return (
                 <span
                   key={i}
                   style={{ height: `${px}px` }}
                   className={`w-1.5 rounded-full transition-[height] duration-75 ${
                     stageState === "speaking"
-                      ? "bg-[#1769AA]"
+                      ? "bg-[var(--tc-blue)]"
                       : stageState === "listening"
-                        ? "bg-[#39A9C9]"
-                        : "bg-[#DFE6ED]"
+                        ? "bg-[var(--tc-blue-sky)]"
+                        : "bg-[var(--tc-border)]"
                   }`}
                 />
               );
             })}
           </div>
 
-          {/* Honest Fallback Mode Disclosure */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] px-3 py-2 text-center text-[11px] text-[#667789]">
-            <VideoOff className="h-3.5 w-3.5 shrink-0 text-[#1769AA]" />
-            <span>
-              <strong className="font-semibold text-[#172B3A]">Voice Assistant Mode:</strong>{" "}
-              {avatarDisclosure}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-[16px] sm:rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] px-4 py-2 text-center text-[11px] text-[var(--tc-ink-muted)] max-w-full">
+            <VideoOff className="h-3.5 w-3.5 shrink-0 text-[var(--tc-blue)]" />
+            <span className="min-w-0 break-words">
+              <strong className="font-semibold text-[var(--tc-ink)]">Voice Mode:</strong>{" "}
+              {forceVoiceOrb ? "Calm acoustic waveform active." : avatarDisclosure}
             </span>
             <button
               type="button"
-              onClick={startHandler}
-              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-semibold text-[#1769AA] hover:border-[#1769AA]"
+              onClick={() => {
+                setForceVoiceOrb(false);
+                startHandler();
+              }}
+              className="tc-chip inline-flex min-h-[30px] items-center gap-1 border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-0.5 text-[11px] font-semibold text-[var(--tc-blue)] hover:border-[var(--tc-blue)]"
             >
               <RefreshCw className="h-3 w-3" />
-              {retryCountdownSec !== null ? `Retry (${retryCountdownSec}s)` : "Retry Avatar"}
+              {retryCountdownSec !== null ? `Retry (${retryCountdownSec}s)` : "Retry Video"}
             </button>
           </div>
         </div>
