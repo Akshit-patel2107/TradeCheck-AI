@@ -115,28 +115,28 @@ export function IntelligenceDrawerPanel({
   const panelInner = (
     <div className="flex h-full flex-col bg-[#FFFFFF]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#DFE6ED] px-4 py-3">
+      <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
         <div>
-          <h2 className="text-sm font-bold text-[#173B57]">Trade Intelligence Panel</h2>
-          <p className="text-[11px] text-[#667789]">
+          <h2 className="text-sm font-semibold text-slate-900">Trade Intelligence Panel</h2>
+          <p className="text-[11px] text-slate-500">
             Live workspace records
-            {pulse?.is_demo ? " · Includes clearly marked DEMO dataset" : ""}
+            {pulse?.is_demo ? " · Includes labelled DEMO dataset" : ""}
           </p>
         </div>
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Close Intelligence Panel"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-[#667789] hover:bg-[#F5F7FA] hover:text-[#172B3A]"
+          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Section Tabs */}
+      {/* Section Tabs (wrapped cleanly so all 5 stay visible without horizontal clipping) */}
       <nav
         aria-label="Intelligence Categories"
-        className="flex gap-1 overflow-x-auto border-b border-[#DFE6ED] bg-[#F5F7FA] px-3 py-2"
+        className="flex flex-wrap gap-1 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2"
       >
         {[
           { id: "docs" as PanelTab, label: "Docs", icon: FileCheck2 },
@@ -152,13 +152,13 @@ export function IntelligenceDrawerPanel({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
                 active
-                  ? "bg-[#1769AA] text-white"
-                  : "bg-[#FFFFFF] text-[#667789] hover:text-[#172B3A] border border-[#DFE6ED]"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "bg-white text-slate-600 hover:text-slate-900 border border-slate-200/80"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className={`h-3 w-3 ${active ? "text-teal-400" : "text-slate-500"}`} />
               <span>{item.label}</span>
             </button>
           );

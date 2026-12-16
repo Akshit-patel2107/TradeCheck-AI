@@ -249,6 +249,17 @@ export default function MusafirConsultantPage() {
     }
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowLangMenu(false);
+        setShowSettingsMenu(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // Load saved language preference cleanly
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -917,14 +928,14 @@ export default function MusafirConsultantPage() {
     "not checked";
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F5F7FA] text-[#172B3A]">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F6F8FB] text-slate-900">
       {/* TOP BAR: TradeCheck AI Logo + MUSAFIR AI + Status + Language + Settings + Return to Dashboard */}
-      <header className="relative z-30 flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-1.5 sm:px-5">
+      <header className="relative z-30 flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-slate-200/85 bg-white/90 backdrop-blur-md px-2.5 py-1.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <Link
             href="/app"
             aria-label="Return to Dashboard"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#172B3A] transition-colors hover:border-[#1769AA] hover:text-[#1769AA] sm:px-3"
+            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:px-3"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" />
             <span className="hidden md:inline">Return to Dashboard</span>
@@ -940,19 +951,19 @@ export default function MusafirConsultantPage() {
               fill="none"
               className="hidden shrink-0 sm:block"
             >
-              <rect x="2" y="4" width="20" height="16" rx="3" stroke="#173B57" strokeWidth="1.8" />
+              <rect x="2" y="4" width="20" height="16" rx="3" stroke="#0A1A3A" strokeWidth="1.8" />
               <path
                 d="M7.5 12.2L10.6 15.2L16.5 9"
-                stroke="#1769AA"
+                stroke="#0D9488"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             </svg>
-            <span className="hidden whitespace-nowrap text-xs font-bold tracking-tight text-[#173B57] lg:inline">
+            <span className="hidden whitespace-nowrap text-xs font-semibold tracking-tight text-slate-900 lg:inline">
               TradeCheck AI
             </span>
-            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-[#173B57] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-[#0A1A3A] px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white">
               MUSAFIR AI
             </span>
           </div>
@@ -1232,7 +1243,7 @@ export default function MusafirConsultantPage() {
           <div
             aria-live="polite"
             aria-label="Conversation Transcript"
-            className="mt-3 flex min-h-[100px] flex-1 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-[#DFE6ED] bg-[#FFFFFF] p-3.5 sm:p-4"
+            className="mt-3 flex min-h-[120px] flex-1 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-slate-200/85 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-4"
           >
             {messages.length === 0 ? (
               <div className="my-auto flex flex-col items-center py-2 text-center">

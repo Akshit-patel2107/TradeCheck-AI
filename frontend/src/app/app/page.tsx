@@ -8,6 +8,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   Coins,
   FileText,
@@ -19,10 +20,31 @@ import {
   Ship,
   Sparkles,
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate, severityBadgeClass, statusBadgeClass } from "@/lib/utils";
+import {
+  accentBtnCls,
+  AppPageHeader,
+  BannerAlert,
+  EmptyState,
+  inputCls,
+  MetricTile,
+  secondaryBtnCls,
+  selectCls,
+  SkeletonRows,
+  SurfaceCard,
+} from "@/components/app/ui";
 
 interface TransactionItem {
   id: string;
@@ -115,220 +137,300 @@ export default function DashboardOverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* Contextual Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#14283D]">Trade Verification Overview</h1>
-          <p className="text-xs text-[#738091] mt-1">
-            Live database metrics for <strong>{activeOrg?.name}</strong>. Zero simulated numbers.
-          </p>
-        </div>
-        {canWrite && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleLoadDemo}
-              disabled={seedingDemo}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#DCE4E9] bg-white hover:bg-[#F5F7F8] text-xs font-semibold text-[#14283D] disabled:opacity-60"
-            >
-              {seedingDemo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-[#168C85]" />}
-              Load Synthetic Demo Workspace
-            </button>
-            <Link
-              href="/app/transactions?new=1"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#168C85] hover:bg-[#106F69] text-white text-xs font-semibold"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              New Transaction
-            </Link>
-          </div>
-        )}
-      </div>
+      <AppPageHeader
+        eyebrow="Command Centre"
+        title="Trade Verification & Risk Overview"
+        description={
+          <>
+            Live workspace metrics for <strong className="font-semibold text-slate-900">{activeOrg?.name}</strong>. All figures reflect verified backend records.
+          </>
+        }
+        actions={
+          canWrite && (
+            <>
+              <button
+                type="button"
+                onClick={handleLoadDemo}
+                disabled={seedingDemo}
+                className={secondaryBtnCls}
+              >
+                {seedingDemo ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+                )}
+                Load Synthetic Demo Workspace
+              </button>
+              <Link href="/app/transactions?new=1" className={accentBtnCls}>
+                <FolderPlus className="w-3.5 h-3.5" />
+                New Transaction
+              </Link>
+            </>
+          )
+        }
+      />
 
       {(actionError || analyticsError || txError) && (
-        <div className="p-3.5 rounded-xl bg-[#C84F55]/10 border border-[#C84F55]/30 text-xs text-[#C84F55] font-medium">
-          {actionError || (analyticsErrObj instanceof Error ? analyticsErrObj.message : "Failed to load dashboard data from backend.")}
-        </div>
+        <BannerAlert tone="error">
+          {actionError ||
+            (analyticsErrObj instanceof Error ? analyticsErrObj.message : "Failed to load dashboard data from backend.")}
+        </BannerAlert>
       )}
 
-      {/* Connected Operating System Pulse Strip (Derived from Real DB Tables) */}
+      {/* Executive Workspace Pulse Strip */}
       {commandCenter && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Link href="/app/finance" className="bg-white border border-[#E2E8ED] hover:border-[#168C85] rounded-xl p-4 shadow-card transition-colors">
-            <div className="flex items-center justify-between text-xs font-bold text-[#14283D]">
-              <span className="flex items-center gap-1.5"><Coins className="w-4 h-4 text-[#168C85]" /> Finance &amp; Recovery</span>
-              <span className="font-mono text-[11px] text-[#C84F55]">{commandCenter.finance.overdue_invoices} overdue</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <Link
+            href="/app/finance"
+            className="group rounded-xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:-translate-y-[1px] hover:border-slate-300 hover:shadow-md"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+                  <Coins className="w-3.5 h-3.5" />
+                </span>
+                Finance &amp; Recovery
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-red-600 tabular-nums">
+                {commandCenter.finance.overdue_invoices} overdue
+              </span>
             </div>
-            <p className="mt-2 text-xs text-[#738091]">
-              {commandCenter.finance.total_receivables} receivable(s) · Outstanding:{" "}
+            <p className="mt-3 text-xs text-slate-600 font-mono tabular-nums truncate">
+              {commandCenter.finance.total_receivables} receivables ·{" "}
               {Object.keys(commandCenter.finance.outstanding_by_currency || {}).length > 0
-                ? Object.entries(commandCenter.finance.outstanding_by_currency).map(([c, v]) => `${c} ${Number(v).toLocaleString()}`).join(", ")
-                : "0"}
+                ? Object.entries(commandCenter.finance.outstanding_by_currency)
+                    .map(([c, v]) => `${c} ${Number(v).toLocaleString()}`)
+                    .join(" · ")
+                : "0 open"}
             </p>
           </Link>
 
-          <Link href="/app/shipments" className="bg-white border border-[#E2E8ED] hover:border-[#168C85] rounded-xl p-4 shadow-card transition-colors">
-            <div className="flex items-center justify-between text-xs font-bold text-[#14283D]">
-              <span className="flex items-center gap-1.5"><Ship className="w-4 h-4 text-[#168C85]" /> Shipments</span>
-              <span className="font-mono text-[11px] text-[#D69B36]">{commandCenter.shipments.delayed} delayed</span>
+          <Link
+            href="/app/shipments"
+            className="group rounded-xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:-translate-y-[1px] hover:border-slate-300 hover:shadow-md"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+                  <Ship className="w-3.5 h-3.5" />
+                </span>
+                Shipments
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-amber-700 tabular-nums">
+                {commandCenter.shipments.delayed} delayed
+              </span>
             </div>
-            <p className="mt-2 text-xs text-[#738091]">
-              {commandCenter.shipments.total_shipments} total · {commandCenter.shipments.in_transit} in transit · {commandCenter.shipments.delivered} delivered
+            <p className="mt-3 text-xs text-slate-600 font-mono tabular-nums">
+              {commandCenter.shipments.total_shipments} total · {commandCenter.shipments.in_transit} transit ·{" "}
+              {commandCenter.shipments.delivered} delivered
             </p>
           </Link>
 
-          <Link href="/app/operations" className="bg-white border border-[#E2E8ED] hover:border-[#168C85] rounded-xl p-4 shadow-card transition-colors">
-            <div className="flex items-center justify-between text-xs font-bold text-[#14283D]">
-              <span className="flex items-center gap-1.5"><ShieldAlert className="w-4 h-4 text-[#C84F55]" /> Risk &amp; Approvals</span>
-              <span className="font-mono text-[11px] text-[#14283D]">{commandCenter.risk_and_actions.pending_approvals} approvals</span>
+          <Link
+            href="/app/operations"
+            className="group rounded-xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:-translate-y-[1px] hover:border-slate-300 hover:shadow-md"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-50 text-red-600">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                </span>
+                Risk &amp; Approvals
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-slate-900 tabular-nums">
+                {commandCenter.risk_and_actions.pending_approvals} pending
+              </span>
             </div>
-            <p className="mt-2 text-xs text-[#738091]">
-              {commandCenter.risk_and_actions.open_risk_alerts} open risk alerts · {commandCenter.risk_and_actions.open_operational_tasks} ops tasks
+            <p className="mt-3 text-xs text-slate-600 font-mono tabular-nums">
+              {commandCenter.risk_and_actions.open_risk_alerts} alerts ·{" "}
+              {commandCenter.risk_and_actions.open_operational_tasks} ops tasks
             </p>
           </Link>
 
-          <Link href="/app/musafir" className="bg-[#090909] text-white rounded-xl p-4 shadow-card flex items-center gap-3 hover:bg-[#123B58] transition-colors">
-            <div className="w-10 h-10 rounded-full bg-[#1769AA] text-white flex items-center justify-center shrink-0">
-              <Mic className="w-4 h-4" />
+          <Link
+            href="/app/musafir"
+            className="group rounded-xl bg-[#0A1A3A] hover:bg-[#102652] text-white p-4 shadow-sm transition-all hover:-translate-y-[1px] flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-teal-500/20 border border-teal-400/30 text-teal-300 flex items-center justify-center shrink-0">
+                <Mic className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold flex items-center gap-1.5">Ask MUSAFIR AI</p>
+                <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                  Shipments, invoices &amp; EXIM in EN/HI/GU
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-bold flex items-center gap-1.5"><Mic className="w-3.5 h-3.5 text-[#3B82F6]" /> Ask MUSAFIR AI</p>
-              <p className="text-[11px] text-[#AAB5BE] mt-0.5">Query shipments, invoices, profit &amp; tasks in EN/HI/GU</p>
-            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-white shrink-0 transition-colors" />
           </Link>
         </div>
       )}
 
-      {/* Empty State Onboarding */}
+      {/* Onboarding Empty State vs Live KPIs & Analytics */}
       {isEmpty ? (
-        <div className="bg-white border border-[#DCE4E9] rounded-2xl p-8 sm:p-10 shadow-card">
-          <div className="max-w-2xl">
-            <span className="inline-block px-2.5 py-1 rounded text-[11px] font-bold uppercase tracking-wider bg-[#E8F4F0] text-[#168C85]">
+        <SurfaceCard className="p-2">
+          <div className="max-w-2xl p-4 sm:p-6">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-teal-800">
               Workspace Ready
             </span>
-            <h2 className="mt-3 text-xl font-extrabold text-[#14283D]">
+            <h2 className="mt-3 text-xl font-semibold tracking-tight text-slate-900">
               Start your first international trade verification
             </h2>
-            <p className="mt-2 text-sm text-[#738091] leading-relaxed">
-              Your organisation has 0 recorded transactions. Create a trade transaction and upload your Commercial Invoice, Packing List, Bill of Lading, or Letter of Credit—or launch our clearly labelled Synthetic India→Germany Demo to see real PDF extraction and discrepancy detection in action.
+            <p className="mt-2 text-[13px] text-slate-600 leading-relaxed">
+              Your organisation currently has 0 recorded transactions. Create a trade transaction and upload your Commercial Invoice, Packing List, Bill of Lading, or Letter of Credit—or launch the labelled Synthetic India to Germany Demo to inspect PDF extraction and discrepancy detection.
             </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link
-                href="/app/transactions?new=1"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#14283D] text-white text-xs font-bold uppercase"
-              >
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <Link href="/app/transactions?new=1" className="inline-flex items-center gap-2 rounded-lg bg-[#0A1A3A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#132B59]">
                 Create First Transaction
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
               <button
                 type="button"
                 onClick={handleLoadDemo}
                 disabled={seedingDemo}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#168C85] text-white text-xs font-bold uppercase disabled:opacity-60"
+                className={accentBtnCls}
               >
-                {seedingDemo ? "Generating Sample PDFs..." : "Explore Synthetic India→Germany Demo"}
+                {seedingDemo ? "Generating Sample PDFs..." : "Explore Synthetic India → Germany Demo"}
               </button>
             </div>
           </div>
-        </div>
+        </SurfaceCard>
       ) : (
         <>
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
-            {[
-              { label: "Total Transactions", value: kpis?.total_transactions ?? 0, icon: Activity, tone: "text-[#14283D]" },
-              { label: "Documents Processed", value: kpis?.documents_processed ?? 0, icon: FileText, tone: "text-[#168C85]" },
-              { label: "Verifications Done", value: kpis?.verification_completed ?? 0, icon: CheckCircle2, tone: "text-[#31876B]" },
-              { label: "Docs Needing Review", value: kpis?.documents_requiring_review ?? 0, icon: AlertTriangle, tone: "text-[#D69B36]" },
-              { label: "Critical Findings", value: kpis?.critical_discrepancies ?? 0, icon: ShieldAlert, tone: "text-[#C84F55]" },
-              { label: "Open Corrections", value: kpis?.open_correction_tasks ?? 0, icon: FolderPlus, tone: "text-[#203B56]" },
-            ].map((card) => {
-              const Icon = card.icon;
-              return (
-                <div key={card.label} className="bg-white border border-[#E2E8ED] rounded-xl p-4 shadow-card">
-                  <div className="flex items-center justify-between text-[#738091]">
-                    <span className="text-[11px] font-semibold">{card.label}</span>
-                    <Icon className={`w-4 h-4 ${card.tone}`} />
-                  </div>
-                  <p className={`mt-2 text-2xl font-extrabold font-mono ${card.tone}`}>{card.value}</p>
-                </div>
-              );
-            })}
+          {/* Precision Tabular KPI Strip */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+            <MetricTile
+              label="Total Transactions"
+              value={kpis?.total_transactions ?? 0}
+              icon={Activity}
+              href="/app/transactions"
+            />
+            <MetricTile
+              label="Docs Processed"
+              value={kpis?.documents_processed ?? 0}
+              icon={FileText}
+              tone="teal"
+              href="/app/documents"
+            />
+            <MetricTile
+              label="Verifications Done"
+              value={kpis?.verification_completed ?? 0}
+              icon={CheckCircle2}
+              tone="emerald"
+              href="/app/verification"
+            />
+            <MetricTile
+              label="Needs Review"
+              value={kpis?.documents_requiring_review ?? 0}
+              icon={AlertTriangle}
+              tone="amber"
+              href="/app/documents"
+            />
+            <MetricTile
+              label="Critical Findings"
+              value={kpis?.critical_discrepancies ?? 0}
+              icon={ShieldAlert}
+              tone="crimson"
+              href="/app/verification"
+            />
+            <MetricTile
+              label="Open Corrections"
+              value={kpis?.open_correction_tasks ?? 0}
+              icon={FolderPlus}
+              href="/app/verification"
+            />
           </div>
 
-          {/* Trends & Recent Activity */}
-          <div className="grid lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8 bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-sm font-bold text-[#14283D]">Monthly Processing Trends</h2>
-                  <p className="text-[11px] text-[#738091]">{kpis?.verification_accuracy_note}</p>
-                </div>
-                {kpis?.average_processing_ms !== null && kpis?.average_processing_ms !== undefined && (
-                  <span className="text-xs font-mono text-[#168C85] bg-[#E8F4F0] px-2.5 py-1 rounded">
+          {/* Trends & Audit Stream */}
+          <div className="grid lg:grid-cols-12 gap-5">
+            <SurfaceCard
+              className="lg:col-span-8"
+              title="Monthly Processing & Findings"
+              subtitle={kpis?.verification_accuracy_note}
+              action={
+                kpis?.average_processing_ms !== null &&
+                kpis?.average_processing_ms !== undefined && (
+                  <span className="rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1 font-mono text-[11px] font-medium text-teal-800">
                     Avg Extraction: {kpis.average_processing_ms} ms
                   </span>
-                )}
-              </div>
-              <div className="h-56">
+                )
+              }
+            >
+              <div className="h-60">
                 {analytics?.monthly_trends && analytics.monthly_trends.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={analytics.monthly_trends}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8ED" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#738091" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#738091" }} allowDecimals={false} />
-                      <Tooltip />
-                      <Bar dataKey="documents" name="Documents" fill="#168C85" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="findings" name="Findings" fill="#C84F55" radius={[4, 4, 0, 0]} />
+                    <BarChart data={analytics.monthly_trends} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#64748B" }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} allowDecimals={false} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: 10,
+                          border: "1px solid #E2E8F0",
+                          boxShadow: "0 8px 20px -4px rgba(15,23,42,0.08)",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
+                      <Bar dataKey="documents" name="Documents Processed" fill="#0D9488" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="findings" name="Discrepancies Flagged" fill="#DC2626" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-[#738091]">
-                    No monthly trend records yet.
+                  <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                    No monthly trend records recorded yet.
                   </div>
                 )}
               </div>
-            </div>
+            </SurfaceCard>
 
-            <div className="lg:col-span-4 bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-              <h2 className="text-sm font-bold text-[#14283D] mb-3">Recent Audit Activity</h2>
-              <div className="space-y-2.5 max-h-56 overflow-y-auto">
+            <SurfaceCard title="Recent Audit Activity" subtitle="Immutable workspace trail" className="lg:col-span-4">
+              <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
                 {(analytics?.recent_activity || []).length === 0 ? (
-                  <p className="text-xs text-[#738091]">No recorded events yet.</p>
+                  <p className="py-10 text-center text-xs text-slate-500">No recorded events yet.</p>
                 ) : (
                   analytics?.recent_activity.map((act) => (
-                    <div key={act.id} className="text-xs pb-2 border-b border-[#E2E8ED] last:border-0">
-                      <p className="font-semibold text-[#14283D]">{act.action}</p>
-                      <p className="text-[11px] text-[#738091]">
-                        {act.resource_type} · {formatDate(act.created_at)}
-                      </p>
+                    <div
+                      key={act.id}
+                      className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100 last:border-0 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px] font-semibold text-slate-900 truncate">{act.action}</p>
+                        <p className="text-[11px] text-slate-500 capitalize mt-0.5">{act.resource_type}</p>
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {formatDate(act.created_at)}
+                      </span>
                     </div>
                   ))
                 )}
               </div>
-            </div>
+            </SurfaceCard>
           </div>
         </>
       )}
 
-      {/* Recent Transactions Table */}
-      <div className="bg-white border border-[#E2E8ED] rounded-xl shadow-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E2E8ED] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-[#14283D]">Recent Trade Transactions</h2>
+      {/* Recent Transactions Ledger */}
+      <SurfaceCard
+        title="Recent Trade Transactions"
+        subtitle="Click any reference to inspect extracted fields, LC rules, and audit reports"
+        noPadding
+        action={
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#738091] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter buyer, seller, ref..."
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-[#E2E8ED] text-xs"
+                className={`${inputCls} pl-8 py-1.5 w-48 sm:w-56`}
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-[#E2E8ED] text-xs bg-white"
+              className={`${selectCls} py-1.5 text-xs`}
             >
               <option value="">All Statuses</option>
               <option value="pending">Pending</option>
@@ -337,73 +439,81 @@ export default function DashboardOverviewPage() {
               <option value="verified_ready">Verified Ready</option>
             </select>
           </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F5F7F8] text-[#738091] font-semibold border-b border-[#E2E8ED]">
-              <tr>
-                <th className="px-4 py-3">Reference</th>
-                <th className="px-4 py-3">Seller → Buyer</th>
-                <th className="px-4 py-3">Corridor</th>
-                <th className="px-4 py-3">Docs</th>
-                <th className="px-4 py-3">Verification</th>
-                <th className="px-4 py-3">Risk</th>
-                <th className="px-4 py-3">Updated</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E2E8ED]">
-              {loadingTx ? (
+        }
+      >
+        {loadingTx ? (
+          <SkeletonRows rows={4} />
+        ) : transactions.length === 0 ? (
+          <EmptyState
+            icon={FileText}
+            title="No matching transactions"
+            description="Adjust your search filter or create a new trade workspace to begin verification."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/90 text-slate-500 font-medium border-b border-slate-200/80">
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-[#738091]">
-                    Loading transactions...
-                  </td>
+                  <th className="px-5 py-3">Reference</th>
+                  <th className="px-4 py-3">Seller → Buyer</th>
+                  <th className="px-4 py-3">Corridor</th>
+                  <th className="px-4 py-3 text-right">Docs</th>
+                  <th className="px-4 py-3">Verification</th>
+                  <th className="px-4 py-3">Risk</th>
+                  <th className="px-5 py-3 text-right">Updated</th>
                 </tr>
-              ) : transactions.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-[#738091]">
-                    No matching transactions found.
-                  </td>
-                </tr>
-              ) : (
-                transactions.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-[#F5F7F8]/70">
-                    <td className="px-4 py-3 font-mono font-bold text-[#14283D]">
-                      <Link href={`/app/transactions/${tx.id}`} className="hover:text-[#168C85]">
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {transactions.map((tx) => (
+                  <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-5 py-3.5 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                      <Link href={`/app/transactions/${tx.id}`} className="hover:text-teal-700 hover:underline">
                         {tx.reference_code}
                       </Link>
                       {tx.is_demo && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-[#D69B36]/15 text-[#9C6812] text-[10px] font-sans">
+                        <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-sans font-semibold">
                           DEMO
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-[#233244]">{tx.seller_name}</p>
-                      <p className="text-[11px] text-[#738091]">→ {tx.buyer_name}</p>
+                    <td className="px-4 py-3.5">
+                      <p className="font-medium text-slate-900">{tx.seller_name}</p>
+                      <p className="text-[11px] text-slate-500">→ {tx.buyer_name}</p>
                     </td>
-                    <td className="px-4 py-3 text-[#233244]">
+                    <td className="px-4 py-3.5 text-slate-700 whitespace-nowrap">
                       {tx.origin_country} → {tx.destination_country}
                     </td>
-                    <td className="px-4 py-3 font-mono">{tx.document_count}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${statusBadgeClass(tx.verification_status)}`}>
+                    <td className="px-4 py-3.5 text-right font-mono tabular-nums text-slate-700">
+                      {tx.document_count}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-md border text-[11px] font-medium capitalize ${statusBadgeClass(
+                          tx.verification_status
+                        )}`}
+                      >
                         {tx.verification_status.replace(/_/g, " ")}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${severityBadgeClass(tx.risk_level)}`}>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${severityBadgeClass(
+                          tx.risk_level
+                        )}`}
+                      >
                         {tx.risk_level}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-[#738091]">{formatDate(tx.updated_at)}</td>
+                    <td className="px-5 py-3.5 text-right font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                      {formatDate(tx.updated_at)}
+                    </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SurfaceCard>
     </div>
   );
 }

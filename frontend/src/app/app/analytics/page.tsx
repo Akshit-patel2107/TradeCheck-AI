@@ -2,10 +2,29 @@
 
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { BarChart3, CheckCircle2, Clock, Download, FileText, FolderKanban } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { API_BASE, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import {
+  AppPageHeader,
+  BannerAlert,
+  EmptyState,
+  MetricTile,
+  primaryBtnCls,
+  secondaryBtnCls,
+  SkeletonRows,
+  SurfaceCard,
+} from "@/components/app/ui";
 
 export default function AnalyticsPage() {
   const { activeOrg } = useAuth();
@@ -51,112 +70,149 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#14283D]">Analytics &amp; Business Intelligence</h1>
-          <p className="text-xs text-[#738091] mt-1">
-            All metrics derived exclusively from actual processed transactions and extraction jobs.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void downloadExport("csv")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E2E8ED] bg-white hover:bg-[#F5F7F8] text-xs font-semibold"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => void downloadExport("pdf")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14283D] text-white text-xs font-semibold"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export PDF
-          </button>
-        </div>
-      </div>
+      <AppPageHeader
+        eyebrow="Business Intelligence"
+        title="Analytics & Verification Telemetry"
+        description="All metrics derived exclusively from actual processed transactions and extraction jobs."
+        actions={
+          <>
+            <button type="button" onClick={() => void downloadExport("csv")} className={secondaryBtnCls}>
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
+            <button type="button" onClick={() => void downloadExport("pdf")} className={primaryBtnCls}>
+              <Download className="w-3.5 h-3.5" />
+              Export PDF
+            </button>
+          </>
+        }
+      />
 
       {(isError || exportError) && (
-        <div className="p-3.5 rounded-xl bg-[#C84F55]/10 border border-[#C84F55]/30 text-xs text-[#C84F55]">
+        <BannerAlert tone="error">
           {exportError || (error instanceof Error ? error.message : "Failed to load analytics.")}
-        </div>
+        </BannerAlert>
       )}
 
       {isLoading ? (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl p-10 text-center text-xs text-[#738091]">Computing real analytics...</div>
+        <SurfaceCard noPadding>
+          <SkeletonRows rows={4} />
+        </SurfaceCard>
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: "Documents Processed", val: kpis?.documents_processed ?? 0 },
-              { label: "Avg Processing Latency", val: kpis?.average_processing_ms ? `${kpis.average_processing_ms} ms` : "—" },
-              { label: "Completion Rate", val: kpis?.transaction_completion_rate_pct !== null && kpis?.transaction_completion_rate_pct !== undefined ? `${kpis.transaction_completion_rate_pct}%` : "—" },
-              { label: "Open Correction Tasks", val: kpis?.open_correction_tasks ?? 0 },
-            ].map((m) => (
-              <div key={m.label} className="bg-white border border-[#E2E8ED] rounded-xl p-4 shadow-card">
-                <p className="text-[11px] font-semibold text-[#738091]">{m.label}</p>
-                <p className="mt-2 text-2xl font-extrabold font-mono text-[#14283D]">{m.val}</p>
-              </div>
-            ))}
+            <MetricTile label="Documents Processed" value={kpis?.documents_processed ?? 0} icon={FileText} tone="teal" />
+            <MetricTile
+              label="Avg Processing Latency"
+              value={kpis?.average_processing_ms ? `${kpis.average_processing_ms} ms` : "—"}
+              icon={Clock}
+            />
+            <MetricTile
+              label="Completion Rate"
+              value={
+                kpis?.transaction_completion_rate_pct !== null && kpis?.transaction_completion_rate_pct !== undefined
+                  ? `${kpis.transaction_completion_rate_pct}%`
+                  : "—"
+              }
+              icon={CheckCircle2}
+              tone="emerald"
+            />
+            <MetricTile
+              label="Open Correction Tasks"
+              value={kpis?.open_correction_tasks ?? 0}
+              icon={FolderKanban}
+              tone="amber"
+            />
           </div>
 
-          <div className="grid lg:grid-cols-2 gap-6">
-            <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-              <h2 className="text-sm font-bold text-[#14283D] mb-4">Most Common Discrepancy Categories</h2>
+          <div className="grid lg:grid-cols-2 gap-5">
+            <SurfaceCard title="Most Common Discrepancy Categories" subtitle="Grouped across all verification runs">
               <div className="h-64">
                 {data?.discrepancy_categories?.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.discrepancy_categories} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8ED" />
-                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <YAxis type="category" dataKey="category" width={160} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#C84F55" radius={[0, 4, 4, 0]} />
+                    <BarChart data={data.discrepancy_categories} layout="vertical" margin={{ left: 8, right: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} axisLine={false} tickLine={false} />
+                      <YAxis type="category" dataKey="category" width={155} tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: 10,
+                          border: "1px solid #E2E8F0",
+                          boxShadow: "0 8px 20px -4px rgba(15,23,42,0.08)",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="count" name="Findings Count" fill="#DC2626" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-[#738091]">No discrepancies recorded yet.</div>
+                  <EmptyState
+                    icon={BarChart3}
+                    title="No discrepancies recorded"
+                    description="Run cross-document verification on a transaction to see discrepancy breakdowns."
+                  />
                 )}
               </div>
-            </div>
+            </SurfaceCard>
 
-            <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-              <h2 className="text-sm font-bold text-[#14283D] mb-4">Document Categories Processed</h2>
+            <SurfaceCard title="Document Categories Processed" subtitle="Classification mix across uploaded PDFs and scans">
               <div className="h-64">
                 {data?.document_categories?.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.document_categories}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8ED" />
-                      <XAxis dataKey="category" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={58} interval={0} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#168C85" radius={[4, 4, 0, 0]} />
+                    <BarChart data={data.document_categories} margin={{ bottom: 8 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis
+                        dataKey="category"
+                        tick={{ fontSize: 10, fill: "#475569" }}
+                        angle={-20}
+                        textAnchor="end"
+                        height={58}
+                        interval={0}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: 10,
+                          border: "1px solid #E2E8F0",
+                          boxShadow: "0 8px 20px -4px rgba(15,23,42,0.08)",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="count" name="Documents" fill="#0D9488" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-[#738091]">No documents processed yet.</div>
+                  <EmptyState
+                    icon={FileText}
+                    title="No documents processed"
+                    description="Upload documents in any workspace to populate classification metrics."
+                  />
                 )}
               </div>
-            </div>
+            </SurfaceCard>
           </div>
 
-          <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-            <h2 className="text-sm font-bold text-[#14283D] mb-3">Team Workload Distribution</h2>
-            <div className="grid sm:grid-cols-3 gap-3 text-xs">
-              {(data?.team_workload || []).length === 0 ? (
-                <p className="text-[#738091]">No assigned transactions yet.</p>
-              ) : (
-                data.team_workload.map((w: any) => (
-                  <div key={w.assignee} className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED] flex justify-between">
-                    <span className="font-semibold text-[#14283D]">{w.assignee}</span>
-                    <span className="font-mono font-bold text-[#168C85]">{w.transactions} tx</span>
+          <SurfaceCard title="Team Workload Distribution" subtitle="Assigned transactions per reviewer">
+            {(data?.team_workload || []).length === 0 ? (
+              <p className="text-xs text-slate-500">No assigned transactions yet.</p>
+            ) : (
+              <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                {data.team_workload.map((w: any) => (
+                  <div
+                    key={w.assignee}
+                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between"
+                  >
+                    <span className="font-semibold text-slate-900">{w.assignee}</span>
+                    <span className="font-mono font-semibold text-teal-700 tabular-nums">{w.transactions} tx</span>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
+                ))}
+              </div>
+            )}
+          </SurfaceCard>
         </>
       )}
     </div>

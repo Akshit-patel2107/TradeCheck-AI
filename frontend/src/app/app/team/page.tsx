@@ -6,6 +6,15 @@ import { UserPlus, Users } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate } from "@/lib/utils";
+import {
+  accentBtnCls,
+  AppPageHeader,
+  BannerAlert,
+  inputCls,
+  primaryBtnCls,
+  selectCls,
+  SurfaceCard,
+} from "@/components/app/ui";
 
 const ORG_ROLES = [
   "org_owner",
@@ -87,46 +96,51 @@ export default function TeamPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold text-[#14283D]">Team &amp; Access Control</h1>
-        <p className="text-xs text-[#738091] mt-1">
-          Role-based access control for <strong>{activeOrg?.name}</strong>.
-        </p>
-      </div>
+      <AppPageHeader
+        eyebrow="Access Control"
+        title="Team & Role Management"
+        description={
+          <>
+            Role-based access control for <strong className="font-semibold text-slate-900">{activeOrg?.name}</strong>.
+          </>
+        }
+      />
 
       {isError && (
-        <div className="p-3 rounded-xl bg-[#C84F55]/10 border border-[#C84F55]/30 text-xs text-[#C84F55]">
+        <BannerAlert tone="error">
           {loadError instanceof Error ? loadError.message : "Failed to load team directory."}
-        </div>
+        </BannerAlert>
       )}
 
-      {/* Accept Invitation */}
-      <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-        <h2 className="text-sm font-bold text-[#14283D] mb-2">Join Another Organisation via Invitation Token</h2>
-        {acceptStatus && <div className="mb-3 p-2.5 rounded bg-[#E8F4F0] text-xs text-[#31876B] font-semibold">{acceptStatus}</div>}
+      <SurfaceCard title="Join Another Organisation via Invitation Token">
+        {acceptStatus && <div className="mb-3"><BannerAlert tone="success">{acceptStatus}</BannerAlert></div>}
         <form onSubmit={handleAcceptInvite} className="flex flex-col sm:flex-row gap-3">
           <input
             required
             value={acceptToken}
             onChange={(e) => setAcceptToken(e.target.value)}
             placeholder="Paste invitation token"
-            className="flex-1 px-3.5 py-2 rounded-lg border border-[#E2E8ED] text-xs font-mono"
+            className={`${inputCls} flex-1 font-mono`}
           />
-          <button type="submit" className="px-5 py-2 rounded-lg bg-[#14283D] text-white text-xs font-bold">
+          <button type="submit" className={primaryBtnCls}>
             Accept Invite
           </button>
         </form>
-      </div>
+      </SurfaceCard>
 
-      {/* Invite Form */}
       {canManageTeam && (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-          <h2 className="text-sm font-bold text-[#14283D] mb-3 flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#168C85]" />
-            Invite Team Member
-          </h2>
-          {error && <div className="mb-3 p-2.5 rounded bg-[#C84F55]/10 text-xs text-[#C84F55]">{error}</div>}
-          {inviteInfo && <div className="mb-3 p-2.5 rounded bg-[#E8F4F0] text-xs text-[#14283D] font-mono">{inviteInfo}</div>}
+        <SurfaceCard
+          title={
+            <span className="inline-flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-teal-600" />
+              Invite Team Member
+            </span>
+          }
+        >
+          {error && <div className="mb-3"><BannerAlert tone="error">{error}</BannerAlert></div>}
+          {inviteInfo && (
+            <div className="mb-3"><BannerAlert tone="success"><span className="font-mono">{inviteInfo}</span></BannerAlert></div>
+          )}
           <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-3">
             <input
               type="email"
@@ -134,65 +148,73 @@ export default function TeamPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="colleague@company.in"
-              className="flex-1 px-3.5 py-2 rounded-lg border border-[#E2E8ED] text-xs"
+              className={`${inputCls} flex-1`}
             />
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-[#E2E8ED] text-xs bg-white"
-            >
+            <select value={role} onChange={(e) => setRole(e.target.value)} className={selectCls}>
               {ORG_ROLES.map((r) => (
-                <option key={r} value={r}>{r.replace(/_/g, " ").toUpperCase()}</option>
+                <option key={r} value={r}>
+                  {r.replace(/_/g, " ").toUpperCase()}
+                </option>
               ))}
             </select>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#168C85] text-white text-xs font-bold">
+            <button type="submit" className={accentBtnCls}>
               Send Invite
             </button>
           </form>
-        </div>
+        </SurfaceCard>
       )}
 
-      {/* Members Table */}
-      <div className="bg-white border border-[#E2E8ED] rounded-xl overflow-hidden shadow-card">
-        <div className="px-5 py-3.5 border-b border-[#E2E8ED] flex items-center gap-2">
-          <Users className="w-4 h-4 text-[#168C85]" />
-          <h2 className="text-sm font-bold text-[#14283D]">Active Members ({data?.members?.length || 0})</h2>
-        </div>
-        <div className="divide-y divide-[#E2E8ED]">
+      <SurfaceCard
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Users className="w-4 h-4 text-teal-600" />
+            Active Members ({data?.members?.length || 0})
+          </span>
+        }
+        noPadding
+      >
+        <div className="divide-y divide-slate-100">
           {(data?.members || []).map((m) => (
-            <div key={m.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div key={m.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-slate-50/50">
               <div>
-                <p className="font-bold text-[#14283D]">{m.full_name}</p>
-                <p className="text-[#738091]">{m.email} · Joined {formatDate(m.joined_at)}</p>
+                <p className="font-semibold text-slate-900">{m.full_name}</p>
+                <p className="text-slate-500 mt-0.5">
+                  {m.email} · Joined <span className="font-mono">{formatDate(m.joined_at)}</span>
+                </p>
               </div>
               <select
                 value={m.role}
                 disabled={!canManageTeam}
                 onChange={(e) => void handleRoleChange(m.id, e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-[#E2E8ED] bg-white font-semibold disabled:opacity-60"
+                className={`${selectCls} py-1.5 text-xs font-medium`}
               >
                 {ORG_ROLES.map((r) => (
-                  <option key={r} value={r}>{r.replace(/_/g, " ").toUpperCase()}</option>
+                  <option key={r} value={r}>
+                    {r.replace(/_/g, " ").toUpperCase()}
+                  </option>
                 ))}
               </select>
             </div>
           ))}
         </div>
-      </div>
+      </SurfaceCard>
 
-      {/* Pending Invitations */}
       {(data?.invitations || []).length > 0 && (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-          <h3 className="text-sm font-bold text-[#14283D] mb-3">Pending Invitations</h3>
+        <SurfaceCard title="Pending Invitations">
           <div className="space-y-2 text-xs">
             {data!.invitations.map((inv) => (
-              <div key={inv.id} className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED] flex justify-between">
-                <span><strong>{inv.email}</strong> ({inv.role})</span>
-                <span className="font-mono text-[#738091]">Token: {inv.token}</span>
+              <div
+                key={inv.id}
+                className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>
+                  <strong>{inv.email}</strong> ({inv.role})
+                </span>
+                <span className="font-mono text-slate-500">Token: {inv.token}</span>
               </div>
             ))}
           </div>
-        </div>
+        </SurfaceCard>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   BadgeIndianRupee,
   Calculator,
   CheckCircle2,
@@ -15,6 +16,19 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { statusBadgeClass } from "@/lib/utils";
+import {
+  accentBtnCls,
+  AppPageHeader,
+  BannerAlert,
+  EmptyState,
+  inputCls,
+  MetricTile,
+  primaryBtnCls,
+  secondaryBtnCls,
+  selectCls,
+  SkeletonRows,
+  SurfaceCard,
+} from "@/components/app/ui";
 
 const COST_CATEGORIES = [
   "manufacturing",
@@ -52,7 +66,6 @@ export default function FinancePage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create receivable form
   const [invoiceNo, setInvoiceNo] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -63,19 +76,16 @@ export default function FinancePage() {
   const [adBankName, setAdBankName] = useState("");
   const [txId, setTxId] = useState("");
 
-  // Inline payment / recovery / eBRC state keyed by receivable id
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payFxRates, setPayFxRates] = useState<Record<string, string>>({});
   const [payRefs, setPayRefs] = useState<Record<string, string>>({});
   const [recoveryEmails, setRecoveryEmails] = useState<Record<string, string>>({});
   const [ebrcRefs, setEbrcRefs] = useState<Record<string, string>>({});
 
-  // FX Rate form
   const [fxBase, setFxBase] = useState("USD");
   const [fxValue, setFxValue] = useState("84.75");
   const [fxSource, setFxSource] = useState("RBI FBIL Reference / Manual Entry");
 
-  // Profitability & 13-category cost state
   const [profitTxId, setProfitTxId] = useState("");
   const [costCategory, setCostCategory] = useState("freight");
   const [costDesc, setCostDesc] = useState("");
@@ -281,247 +291,239 @@ export default function FinancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-widest text-teal-600">
-            Receivables, FX &amp; True Landed Profitability
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-[#0A1A3A]">
-            Finance, Realisation &amp; Margin Control
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Track export receivables, partial payments, FX gain/loss, DGFT eBRC readiness, and true INR net margins per transaction.
-          </p>
-        </div>
-        <Link
-          href="/app/operations"
-          className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          <MailCheck className="h-3.5 w-3.5 text-teal-600" />
-          Review Staged Approvals
-        </Link>
-      </div>
+      <AppPageHeader
+        eyebrow="Receivables, FX & Margins"
+        title="Finance, Realisation & Margin Control"
+        description="Track export receivables, partial payments, FX gain/loss, DGFT eBRC readiness, and true INR net margins per transaction."
+        actions={
+          <Link href="/app/operations" className={secondaryBtnCls}>
+            <MailCheck className="h-3.5 w-3.5 text-teal-600" />
+            Review Staged Approvals
+          </Link>
+        }
+      />
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-800">
-          {notice}
-        </div>
-      )}
+      {error && <BannerAlert tone="error">{error}</BannerAlert>}
+      {notice && <BannerAlert tone="success">{notice}</BannerAlert>}
 
       {/* Multi-currency exposure strip */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">Total Invoices</div>
-          <div className="mt-1 text-2xl font-bold text-[#0A1A3A]">{summary?.total_invoices ?? 0}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">Overdue Receivables</div>
-          <div className="mt-1 text-2xl font-bold text-red-600">{summary?.overdue_invoices ?? 0}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">Partially Paid</div>
-          <div className="mt-1 text-2xl font-bold text-amber-600">{summary?.partially_paid_invoices ?? 0}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs text-slate-500">FX Feed Status</div>
-          <div className="mt-1 text-xs font-semibold text-slate-700">
-            {summary?.fx_adapter_status?.configured ? "Live FX Feed" : "Manual / RBI Ref Entry"}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {summary?.currency_exposure?.length
+        <MetricTile label="Total Invoices" value={summary?.total_invoices ?? 0} icon={CreditCard} />
+        <MetricTile
+          label="Overdue Receivables"
+          value={summary?.overdue_invoices ?? 0}
+          icon={AlertTriangle}
+          tone={summary?.overdue_invoices > 0 ? "crimson" : "default"}
+        />
+        <MetricTile
+          label="Partially Paid"
+          value={summary?.partially_paid_invoices ?? 0}
+          icon={BadgeIndianRupee}
+          tone="amber"
+        />
+        <MetricTile
+          label="FX Feed Status"
+          value={summary?.fx_adapter_status?.configured ? "Live FX" : "Manual"}
+          icon={RefreshCw}
+          tone="teal"
+          hint={
+            summary?.currency_exposure?.length
               ? summary.currency_exposure
                   .map((c: any) => `${c.currency} ${Number(c.outstanding).toLocaleString()} out`)
-                  .join(" | ")
-              : "No open exposure yet"}
-          </div>
-        </div>
+                  .join(" · ")
+              : "No open exposure yet"
+          }
+        />
       </div>
 
       {/* Create Receivable + FX Reference */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <form onSubmit={handleCreateReceivable} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#0A1A3A]">
-            <CreditCard className="h-4 w-4 text-teal-600" />
-            Record Export Receivable Invoice
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <input
-              required
-              value={invoiceNo}
-              onChange={(e) => setInvoiceNo(e.target.value)}
-              placeholder="Invoice No (e.g. EXP/26/001)"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-            <input
-              required
-              value={buyerName}
-              onChange={(e) => setBuyerName(e.target.value)}
-              placeholder="Buyer legal name"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-            <select
-              value={txId}
-              onChange={(e) => setTxId(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            >
-              <option value="">Optional: Link Transaction</option>
-              {transactions.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.reference_code} — {t.title}
-                </option>
-              ))}
-            </select>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            >
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
-              <option value="GBP">GBP</option>
-              <option value="AED">AED</option>
-              <option value="INR">INR</option>
-            </select>
-            <input
-              required
-              type="number"
-              step="0.01"
-              value={totalAmount}
-              onChange={(e) => setTotalAmount(e.target.value)}
-              placeholder="Invoice Amount"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              step="0.01"
-              value={invoiceFxRate}
-              onChange={(e) => setInvoiceFxRate(e.target.value)}
-              placeholder="Booked FX Rate to INR"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-            <div>
-              <label className="text-[11px] text-slate-500">Invoice Date</label>
+      <div className="grid gap-5 lg:grid-cols-3">
+        <SurfaceCard
+          className="lg:col-span-2"
+          title={
+            <span className="inline-flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-teal-600" />
+              Record Export Receivable Invoice
+            </span>
+          }
+        >
+          <form onSubmit={handleCreateReceivable} className="space-y-3.5">
+            <div className="grid gap-3 sm:grid-cols-3">
               <input
                 required
-                type="date"
-                value={invoiceDate}
-                onChange={(e) => setInvoiceDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                value={invoiceNo}
+                onChange={(e) => setInvoiceNo(e.target.value)}
+                placeholder="Invoice No (e.g. EXP/26/001)"
+                className={`${inputCls} font-mono`}
               />
-            </div>
-            <div>
-              <label className="text-[11px] text-slate-500">Payment Due Date</label>
               <input
                 required
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                value={buyerName}
+                onChange={(e) => setBuyerName(e.target.value)}
+                placeholder="Buyer legal name"
+                className={inputCls}
               />
-            </div>
-            <div>
-              <label className="text-[11px] text-slate-500">AD Bank Name</label>
+              <select value={txId} onChange={(e) => setTxId(e.target.value)} className={selectCls}>
+                <option value="">Optional: Link Transaction</option>
+                {transactions.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.reference_code} — {t.title}
+                  </option>
+                ))}
+              </select>
+              <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={selectCls}>
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+                <option value="GBP">GBP</option>
+                <option value="AED">AED</option>
+                <option value="INR">INR</option>
+              </select>
               <input
-                value={adBankName}
-                onChange={(e) => setAdBankName(e.target.value)}
-                placeholder="e.g. HDFC Trade Desk"
-                className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                required
+                type="number"
+                step="0.01"
+                value={totalAmount}
+                onChange={(e) => setTotalAmount(e.target.value)}
+                placeholder="Invoice Amount"
+                className={`${inputCls} font-mono`}
               />
-            </div>
-          </div>
-          {canWrite && (
-            <button className="rounded-full bg-[#0A1A3A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#17306B]">
-              Save Export Receivable
-            </button>
-          )}
-        </form>
-
-        {/* Currency FX Rate Manager */}
-        <form onSubmit={handleAddFxRate} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#0A1A3A]">
-            <RefreshCw className="h-4 w-4 text-teal-600" />
-            FX Rate Ledger (INR)
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <select
-              value={fxBase}
-              onChange={(e) => setFxBase(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            >
-              <option value="USD">USD / INR</option>
-              <option value="EUR">EUR / INR</option>
-              <option value="GBP">GBP / INR</option>
-              <option value="AED">AED / INR</option>
-            </select>
-            <input
-              required
-              type="number"
-              step="0.0001"
-              value={fxValue}
-              onChange={(e) => setFxValue(e.target.value)}
-              placeholder="Rate"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-          </div>
-          <input
-            required
-            value={fxSource}
-            onChange={(e) => setFxSource(e.target.value)}
-            placeholder="Source attribution (e.g. RBI FBIL)"
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-          />
-          {canWrite && (
-            <button className="w-full rounded-full border border-[#0A1A3A] px-4 py-2 text-xs font-semibold text-[#0A1A3A] hover:bg-slate-50">
-              Record Timestamped FX Rate
-            </button>
-          )}
-          <div className="max-h-28 space-y-1 overflow-y-auto pt-1 text-xs">
-            {fxRates.slice(0, 4).map((fx) => (
-              <div key={fx.id} className="flex items-center justify-between rounded border border-slate-100 px-2.5 py-1.5">
-                <span className="font-mono font-semibold text-[#0A1A3A]">
-                  {fx.base_currency}/INR {fx.rate}
-                </span>
-                <span className="truncate pl-2 text-[11px] text-slate-500">{fx.rate_source}</span>
+              <input
+                type="number"
+                step="0.01"
+                value={invoiceFxRate}
+                onChange={(e) => setInvoiceFxRate(e.target.value)}
+                placeholder="Booked FX Rate to INR"
+                className={`${inputCls} font-mono`}
+              />
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">Invoice Date</label>
+                <input
+                  required
+                  type="date"
+                  value={invoiceDate}
+                  onChange={(e) => setInvoiceDate(e.target.value)}
+                  className={inputCls}
+                />
               </div>
-            ))}
-          </div>
-        </form>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">Payment Due Date</label>
+                <input
+                  required
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">AD Bank Name</label>
+                <input
+                  value={adBankName}
+                  onChange={(e) => setAdBankName(e.target.value)}
+                  placeholder="e.g. HDFC Trade Desk"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            {canWrite && (
+              <button type="submit" className={primaryBtnCls}>
+                Save Export Receivable
+              </button>
+            )}
+          </form>
+        </SurfaceCard>
+
+        <SurfaceCard
+          title={
+            <span className="inline-flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-teal-600" />
+              FX Rate Ledger (INR)
+            </span>
+          }
+        >
+          <form onSubmit={handleAddFxRate} className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <select value={fxBase} onChange={(e) => setFxBase(e.target.value)} className={selectCls}>
+                <option value="USD">USD / INR</option>
+                <option value="EUR">EUR / INR</option>
+                <option value="GBP">GBP / INR</option>
+                <option value="AED">AED / INR</option>
+              </select>
+              <input
+                required
+                type="number"
+                step="0.0001"
+                value={fxValue}
+                onChange={(e) => setFxValue(e.target.value)}
+                placeholder="Rate"
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <input
+              required
+              value={fxSource}
+              onChange={(e) => setFxSource(e.target.value)}
+              placeholder="Source attribution (e.g. RBI FBIL)"
+              className={inputCls}
+            />
+            {canWrite && (
+              <button type="submit" className={`${secondaryBtnCls} w-full`}>
+                Record Timestamped FX Rate
+              </button>
+            )}
+            <div className="max-h-28 space-y-1.5 overflow-y-auto pt-1 text-xs">
+              {fxRates.slice(0, 4).map((fx) => (
+                <div
+                  key={fx.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-200/75 bg-slate-50/70 px-2.5 py-1.5"
+                >
+                  <span className="font-mono font-semibold text-slate-900">
+                    {fx.base_currency}/INR {fx.rate}
+                  </span>
+                  <span className="truncate pl-2 text-[11px] text-slate-500">{fx.rate_source}</span>
+                </div>
+              ))}
+            </div>
+          </form>
+        </SurfaceCard>
       </div>
 
       {/* Receivables Ledger */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-bold text-[#0A1A3A]">Receivables, Realisation &amp; eBRC Ledger</h2>
+      <SurfaceCard title="Receivables, Realisation & eBRC Ledger" noPadding>
         {recLoading ? (
-          <p className="mt-3 text-sm text-slate-500">Loading export receivables...</p>
+          <SkeletonRows rows={3} />
         ) : receivables.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No receivable invoices recorded yet.</p>
+          <EmptyState
+            icon={CreditCard}
+            title="No receivable invoices recorded"
+            description="Record an export invoice above to track payment realisation, FX delta, and eBRC compliance."
+          />
         ) : (
-          <div className="mt-4 space-y-4">
+          <div className="divide-y divide-slate-100">
             {receivables.map((rec) => (
-              <div key={rec.id} className="rounded-xl border border-slate-200 p-4">
+              <div key={rec.id} className="p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[#0A1A3A]">{rec.invoice_number}</span>
-                      <span className="text-sm font-semibold text-slate-800">{rec.buyer_name}</span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass(rec.status)}`}>
+                      <span className="font-mono text-sm font-semibold text-slate-900">{rec.invoice_number}</span>
+                      <span className="text-sm font-medium text-slate-700">{rec.buyer_name}</span>
+                      <span className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold capitalize ${statusBadgeClass(rec.status)}`}>
                         {rec.status.replace(/_/g, " ")}
                       </span>
                       {rec.overdue_days > 0 && (
-                        <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+                        <span className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">
                           {rec.overdue_days}d overdue
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex flex-wrap gap-4 text-xs text-slate-600">
-                      <span>Total: {rec.currency} {Number(rec.total_amount).toLocaleString()}</span>
-                      <span>Received: {rec.currency} {Number(rec.amount_received).toLocaleString()}</span>
-                      <span className="font-semibold text-[#0A1A3A]">
+                    <div className="mt-1.5 flex flex-wrap gap-4 text-xs text-slate-600 font-mono tabular-nums">
+                      <span>
+                        Total: {rec.currency} {Number(rec.total_amount).toLocaleString()}
+                      </span>
+                      <span>
+                        Received: {rec.currency} {Number(rec.amount_received).toLocaleString()}
+                      </span>
+                      <span className="font-semibold text-slate-900">
                         Outstanding: {rec.currency} {Number(rec.outstanding_amount).toLocaleString()}
                       </span>
                       <span>Due: {rec.due_date}</span>
@@ -533,43 +535,38 @@ export default function FinancePage() {
                     </div>
                   </div>
                   <div className="text-right text-xs">
-                    <div className="font-semibold text-slate-700">eBRC: {rec.ebrc_status.replace(/_/g, " ")}</div>
+                    <div className="font-semibold text-slate-800">eBRC: {rec.ebrc_status.replace(/_/g, " ")}</div>
                     <div className="text-[11px] text-slate-500">{rec.ad_bank_name || "AD Bank not set"}</div>
                   </div>
                 </div>
 
-                {/* Actions: Partial payment + Recovery Draft + eBRC */}
                 {canWrite && (
-                  <div className="mt-4 grid gap-3 border-t border-slate-100 pt-3 lg:grid-cols-3">
+                  <div className="grid gap-3 border-t border-slate-100 pt-3 lg:grid-cols-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="number"
                         step="0.01"
                         value={payAmounts[rec.id] || ""}
                         onChange={(e) => setPayAmounts((p) => ({ ...p, [rec.id]: e.target.value }))}
-                        placeholder={`Payment (${rec.currency})`}
-                        className="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                        placeholder={`Pay (${rec.currency})`}
+                        className={`${inputCls} w-24 py-1.5 font-mono text-xs`}
                       />
                       <input
                         type="number"
                         step="0.01"
                         value={payFxRates[rec.id] || ""}
                         onChange={(e) => setPayFxRates((p) => ({ ...p, [rec.id]: e.target.value }))}
-                        placeholder="Actual FX"
-                        className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                        placeholder="FX"
+                        className={`${inputCls} w-20 py-1.5 font-mono text-xs`}
                       />
                       <input
                         value={payRefs[rec.id] || ""}
                         onChange={(e) => setPayRefs((p) => ({ ...p, [rec.id]: e.target.value }))}
-                        placeholder="SWIFT / FIRC Ref"
-                        className="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                        placeholder="SWIFT / FIRC"
+                        className={`${inputCls} w-28 py-1.5 font-mono text-xs`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleRecordPayment(rec)}
-                        className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
-                      >
-                        Record Payment
+                      <button type="button" onClick={() => handleRecordPayment(rec)} className={accentBtnCls}>
+                        Record Pay
                       </button>
                     </div>
 
@@ -579,14 +576,10 @@ export default function FinancePage() {
                         value={recoveryEmails[rec.id] || ""}
                         onChange={(e) => setRecoveryEmails((p) => ({ ...p, [rec.id]: e.target.value }))}
                         placeholder="Buyer email for reminder"
-                        className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                        className={`${inputCls} flex-1 py-1.5 text-xs`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleStageRecovery(rec)}
-                        className="rounded-lg border border-[#0A1A3A] px-3 py-1.5 text-xs font-semibold text-[#0A1A3A] hover:bg-slate-50"
-                      >
-                        Stage Recovery Email
+                      <button type="button" onClick={() => handleStageRecovery(rec)} className={secondaryBtnCls}>
+                        Stage Recovery
                       </button>
                     </div>
 
@@ -595,12 +588,12 @@ export default function FinancePage() {
                         value={ebrcRefs[rec.id] || ""}
                         onChange={(e) => setEbrcRefs((p) => ({ ...p, [rec.id]: e.target.value }))}
                         placeholder="eBRC / IRM Ref"
-                        className="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                        className={`${inputCls} w-28 py-1.5 font-mono text-xs`}
                       />
                       <select
                         value={rec.ebrc_status}
                         onChange={(e) => handleUpdateEbrc(rec.id, e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                        className={`${selectCls} flex-1 py-1.5 text-xs`}
                       >
                         {EBRC_STATUSES.map((st) => (
                           <option key={st} value={st}>
@@ -613,12 +606,14 @@ export default function FinancePage() {
                 )}
 
                 {rec.ebrc_checklist?.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {rec.ebrc_checklist.map((item: any, idx: number) => (
                       <span
                         key={idx}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] ${
-                          item.done ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] ${
+                          item.done
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : "bg-slate-50 border-slate-200 text-slate-600"
                         }`}
                       >
                         <CheckCircle2 className="h-3 w-3" />
@@ -631,25 +626,23 @@ export default function FinancePage() {
             ))}
           </div>
         )}
-      </div>
+      </SurfaceCard>
 
       {/* 13-Category Landed Cost & Real Profit Calculator */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-bold text-[#0A1A3A]">
-              <Calculator className="h-4 w-4 text-teal-600" />
-              13-Category Landed Cost &amp; True Net Profit Engine
-            </div>
-            <p className="text-xs text-slate-500">
-              Combines linked export invoice revenue, actual FX conversion, freight, CHA, bank charges, duty, and demurrage.
-            </p>
-          </div>
+      <SurfaceCard
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Calculator className="h-4 w-4 text-teal-600" />
+            13-Category Landed Cost &amp; True Net Profit Engine
+          </span>
+        }
+        subtitle="Combines linked export invoice revenue, actual FX conversion, freight, CHA, bank charges, duty, and demurrage"
+        action={
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={profitTxId}
               onChange={(e) => setProfitTxId(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              className={`${selectCls} text-xs`}
             >
               <option value="">Select transaction...</option>
               {transactions.map((t) => (
@@ -664,56 +657,59 @@ export default function FinancePage() {
               value={unitsInput}
               onChange={(e) => setUnitsInput(e.target.value)}
               placeholder="Units"
-              className="w-24 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              className={`${inputCls} w-24 font-mono`}
             />
           </div>
-        </div>
-
+        }
+      >
         {profitability ? (
-          <div className="mt-5 space-y-5">
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-              <div className="rounded-xl bg-slate-50 p-3">
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 <div className="text-[11px] text-slate-500">Expected Revenue (INR)</div>
-                <div className="mt-1 font-mono text-lg font-bold text-[#0A1A3A]">
+                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
                   {formatInr(profitability.expected_revenue_inr)}
                 </div>
               </div>
-              <div className="rounded-xl bg-slate-50 p-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 <div className="text-[11px] text-slate-500">Total Landed Costs</div>
-                <div className="mt-1 font-mono text-lg font-bold text-[#0A1A3A]">
+                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
                   {formatInr(profitability.total_cost_inr)}
                 </div>
               </div>
-              <div className="rounded-xl bg-slate-50 p-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 <div className="text-[11px] text-slate-500">Expected Net Profit</div>
                 <div
-                  className={`mt-1 font-mono text-lg font-bold ${
+                  className={`mt-1 font-mono text-lg font-semibold tabular-nums ${
                     profitability.expected_profit_inr >= 0 ? "text-emerald-700" : "text-red-600"
                   }`}
                 >
                   {formatInr(profitability.expected_profit_inr)}
                 </div>
               </div>
-              <div className="rounded-xl bg-slate-50 p-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 <div className="text-[11px] text-slate-500">Gross Margin</div>
-                <div className="mt-1 font-mono text-lg font-bold text-teal-700">
+                <div className="mt-1 font-mono text-lg font-semibold text-teal-700 tabular-nums">
                   {profitability.gross_margin_pct !== null ? `${profitability.gross_margin_pct}%` : "N/A"}
                 </div>
               </div>
-              <div className="rounded-xl bg-slate-50 p-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
                 <div className="text-[11px] text-slate-500">Unit Cost (INR)</div>
-                <div className="mt-1 font-mono text-lg font-bold text-[#0A1A3A]">
+                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
                   {profitability.unit_cost_inr !== null ? formatInr(profitability.unit_cost_inr) : "Set units"}
                 </div>
               </div>
             </div>
 
             {canWrite && (
-              <form onSubmit={handleAddCost} className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-6">
+              <form
+                onSubmit={handleAddCost}
+                className="grid gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-6"
+              >
                 <select
                   value={costCategory}
                   onChange={(e) => setCostCategory(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
+                  className={`${selectCls} sm:col-span-2 text-xs`}
                 >
                   {COST_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -725,7 +721,7 @@ export default function FinancePage() {
                   value={costDesc}
                   onChange={(e) => setCostDesc(e.target.value)}
                   placeholder="Cost note / vendor"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                  className={`${inputCls} text-xs`}
                 />
                 <input
                   required
@@ -734,9 +730,9 @@ export default function FinancePage() {
                   value={costAmount}
                   onChange={(e) => setCostAmount(e.target.value)}
                   placeholder="Amount"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                  className={`${inputCls} font-mono text-xs`}
                 />
-                <div className="flex gap-1">
+                <div className="flex gap-1.5">
                   <select
                     value={costCurrency}
                     onChange={(e) => {
@@ -745,7 +741,7 @@ export default function FinancePage() {
                       if (val === "INR") setCostFxRate("1");
                       else if (val === "USD") setCostFxRate("84.50");
                     }}
-                    className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs"
+                    className={`${selectCls} w-20 text-xs`}
                   >
                     <option value="INR">INR</option>
                     <option value="USD">USD</option>
@@ -758,17 +754,17 @@ export default function FinancePage() {
                     value={costFxRate}
                     onChange={(e) => setCostFxRate(e.target.value)}
                     placeholder="FX"
-                    className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs"
+                    className={`${inputCls} w-20 font-mono text-xs`}
                   />
                 </div>
-                <button className="rounded-lg bg-[#0A1A3A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#17306B]">
+                <button type="submit" className={primaryBtnCls}>
                   Add Cost Line
                 </button>
               </form>
             )}
 
             {profitability.insights?.length > 0 && (
-              <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900">
                 <div className="flex items-center gap-1.5 font-semibold">
                   <TrendingUp className="h-3.5 w-3.5" />
                   Automated Margin Diagnostics
@@ -783,26 +779,26 @@ export default function FinancePage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2 pr-4">Category</th>
-                      <th className="py-2 pr-4">Description</th>
-                      <th className="py-2 pr-4">Original</th>
-                      <th className="py-2 pr-4">FX Source</th>
-                      <th className="py-2 text-right">Amount (INR)</th>
+                    <tr className="border-b border-slate-200 text-slate-500 font-medium">
+                      <th className="py-2.5 pr-4">Category</th>
+                      <th className="py-2.5 pr-4">Description</th>
+                      <th className="py-2.5 pr-4">Original</th>
+                      <th className="py-2.5 pr-4">FX Source</th>
+                      <th className="py-2.5 text-right">Amount (INR)</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-slate-100">
                     {profitability.cost_lines.map((line: any) => (
-                      <tr key={line.id} className="border-b border-slate-100">
-                        <td className="py-2 pr-4 font-medium capitalize text-slate-800">
+                      <tr key={line.id} className="hover:bg-slate-50/60">
+                        <td className="py-2.5 pr-4 font-medium capitalize text-slate-900">
                           {line.cost_category.replace(/_/g, " ")}
                         </td>
-                        <td className="py-2 pr-4 text-slate-600">{line.description}</td>
-                        <td className="py-2 pr-4 font-mono">
+                        <td className="py-2.5 pr-4 text-slate-600">{line.description}</td>
+                        <td className="py-2.5 pr-4 font-mono tabular-nums">
                           {line.currency} {Number(line.amount).toLocaleString()}
                         </td>
-                        <td className="py-2 pr-4 text-slate-500">{line.fx_source}</td>
-                        <td className="py-2 text-right font-mono font-semibold text-[#0A1A3A]">
+                        <td className="py-2.5 pr-4 text-slate-500">{line.fx_source}</td>
+                        <td className="py-2.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
                           {formatInr(line.inr_amount)}
                         </td>
                       </tr>
@@ -813,11 +809,13 @@ export default function FinancePage() {
             )}
           </div>
         ) : (
-          <p className="mt-4 text-sm text-slate-500">
-            Create or select a trade transaction to compute multi-currency landed costs and net profit.
-          </p>
+          <EmptyState
+            icon={Calculator}
+            title="Select a transaction"
+            description="Create or select a trade transaction above to compute multi-currency landed costs and net profit."
+          />
         )}
-      </div>
+      </SurfaceCard>
     </div>
   );
 }

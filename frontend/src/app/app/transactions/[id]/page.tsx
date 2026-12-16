@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   Bot,
   CheckCircle2,
   Download,
@@ -26,6 +25,17 @@ import { CopilotPanel } from "@/components/app/CopilotPanel";
 import { apiFetch, resolveBackendUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency, formatDate, severityBadgeClass, statusBadgeClass } from "@/lib/utils";
+import {
+  accentBtnCls,
+  BannerAlert,
+  EmptyState,
+  inputCls,
+  primaryBtnCls,
+  secondaryBtnCls,
+  selectCls,
+  SkeletonRows,
+  SurfaceCard,
+} from "@/components/app/ui";
 
 const CATEGORIES = [
   "Commercial Invoice",
@@ -300,19 +310,23 @@ export default function TransactionWorkspacePage() {
   };
 
   if (loadingTx) {
-    return <div className="py-16 text-center text-xs text-[#738091]">Loading transaction workspace...</div>;
+    return (
+      <SurfaceCard noPadding>
+        <SkeletonRows rows={6} />
+      </SurfaceCard>
+    );
   }
 
   if (txError || !tx) {
     return (
-      <div className="bg-white border border-[#E2E8ED] rounded-xl p-10 text-center space-y-3">
-        <p className="text-sm font-bold text-[#C84F55]">
+      <SurfaceCard className="p-8 text-center">
+        <p className="text-sm font-semibold text-red-600">
           {txErrObj instanceof Error ? txErrObj.message : "Transaction could not be loaded."}
         </p>
-        <Link href="/app/transactions" className="inline-block px-4 py-2 rounded-lg bg-[#14283D] text-white text-xs font-semibold">
+        <Link href="/app/transactions" className={`${primaryBtnCls} mt-4`}>
           Back to Transactions
         </Link>
-      </div>
+      </SurfaceCard>
     );
   }
 
@@ -320,76 +334,80 @@ export default function TransactionWorkspacePage() {
     <div className="space-y-6">
       {/* Demo Banner if Synthetic */}
       {tx.is_demo && (
-        <div className="px-4 py-2.5 rounded-xl bg-[#D69B36]/15 border border-[#D69B36]/40 text-xs font-semibold text-[#8A5B0C] flex items-center justify-between">
-          <span>SYNTHETIC DEMONSTRATION TRANSACTION — Processed through real extraction &amp; cross-document verification rules.</span>
-          <span className="font-mono">{tx.reference_code}</span>
+        <div className="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-xs font-medium text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>SYNTHETIC DEMONSTRATION TRANSACTION</strong> — Processed through real extraction &amp; cross-document verification rules.
+          </span>
+          <span className="font-mono font-semibold">{tx.reference_code}</span>
         </div>
       )}
 
       {/* Workspace Header */}
-      <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded bg-[#14283D] text-white">
-              {tx.reference_code}
-            </span>
-            <span className={`px-2.5 py-0.5 rounded border text-[11px] font-semibold ${statusBadgeClass(tx.verification_status)}`}>
-              {tx.verification_status.replace(/_/g, " ")}
-            </span>
-            <span className={`px-2.5 py-0.5 rounded border text-[11px] font-bold ${severityBadgeClass(tx.risk_level)}`}>
-              RISK: {tx.risk_level}
-            </span>
+      <SurfaceCard>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-900 text-white">
+                {tx.reference_code}
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-medium capitalize ${statusBadgeClass(tx.verification_status)}`}>
+                {tx.verification_status.replace(/_/g, " ")}
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold uppercase ${severityBadgeClass(tx.risk_level)}`}>
+                RISK: {tx.risk_level}
+              </span>
+            </div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 mt-2">{tx.title}</h1>
+            <p className="text-xs text-slate-500 mt-1">
+              {tx.seller_name} → {tx.buyer_name} · {tx.origin_country} to {tx.destination_country} ·{" "}
+              <span className="font-mono">{tx.incoterms || "—"}</span> ·{" "}
+              <span className="font-mono font-semibold text-slate-700">
+                {formatCurrency(tx.declared_value, tx.currency)}
+              </span>
+            </p>
           </div>
-          <h1 className="text-xl font-extrabold text-[#14283D] mt-2">{tx.title}</h1>
-          <p className="text-xs text-[#738091] mt-1">
-            {tx.seller_name} → {tx.buyer_name} · {tx.origin_country} to {tx.destination_country} · {tx.incoterms || "—"} · {formatCurrency(tx.declared_value, tx.currency)}
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {canWrite && (
-            <button
-              type="button"
-              onClick={handleRunVerification}
-              disabled={verifying || docs.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#168C85] hover:bg-[#106F69] text-white text-xs font-bold disabled:opacity-50"
-            >
-              <Play className="w-3.5 h-3.5" />
-              {verifying ? "Verifying..." : "Run Verification"}
-            </button>
-          )}
-          {canWrite && (
-            <button
-              type="button"
-              onClick={handleGenerateReport}
-              disabled={generatingReport || docs.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#14283D] hover:bg-[#203B56] text-white text-xs font-bold disabled:opacity-50"
-            >
-              <FileCheck2 className="w-3.5 h-3.5" />
-              {generatingReport ? "Generating PDF..." : "Generate PDF Report"}
-            </button>
-          )}
-          {canDeleteTx && (
-            <button
-              type="button"
-              onClick={() => void handleDeleteTransaction()}
-              title="Delete transaction"
-              className="p-2.5 rounded-lg border border-[#E2E8ED] text-[#738091] hover:text-[#C84F55] hover:border-[#C84F55]/40"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canWrite && (
+              <button
+                type="button"
+                onClick={handleRunVerification}
+                disabled={verifying || docs.length === 0}
+                className={accentBtnCls}
+              >
+                <Play className="w-3.5 h-3.5" />
+                {verifying ? "Verifying..." : "Run Verification"}
+              </button>
+            )}
+            {canWrite && (
+              <button
+                type="button"
+                onClick={handleGenerateReport}
+                disabled={generatingReport || docs.length === 0}
+                className={primaryBtnCls}
+              >
+                <FileCheck2 className="w-3.5 h-3.5" />
+                {generatingReport ? "Generating PDF..." : "Generate PDF Report"}
+              </button>
+            )}
+            {canDeleteTx && (
+              <button
+                type="button"
+                onClick={() => void handleDeleteTransaction()}
+                title="Delete transaction"
+                className="p-2 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-600 hover:border-red-200 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      </SurfaceCard>
 
-      {actionError && (
-        <div className="p-3 rounded-xl bg-[#C84F55]/10 border border-[#C84F55]/30 text-xs text-[#C84F55] font-medium">
-          {actionError}
-        </div>
-      )}
+      {actionError && <BannerAlert tone="error">{actionError}</BannerAlert>}
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-[#E2E8ED] pb-2">
+      {/* Segmented Workspace Navigation Tabs */}
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
         {[
           { key: "documents", label: `Documents (${docs.length})`, icon: FileText },
           { key: "extraction", label: "Extraction & Evidence", icon: Edit3 },
@@ -406,11 +424,13 @@ export default function TransactionWorkspacePage() {
               key={item.key}
               type="button"
               onClick={() => setTab(item.key as TabKey)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                active ? "bg-[#14283D] text-white" : "bg-white border border-[#E2E8ED] text-[#233244] hover:bg-[#F5F7F8]"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+                active
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className={`w-3.5 h-3.5 ${active ? "text-teal-400" : "text-slate-500"}`} />
               {item.label}
             </button>
           );
@@ -419,38 +439,40 @@ export default function TransactionWorkspacePage() {
 
       {/* TAB: DOCUMENTS & UPLOAD */}
       {tab === "documents" && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <DocumentUploader transactionId={txId} disabled={!canWrite} onUploaded={() => void refreshAll()} />
 
-          <div className="bg-white border border-[#E2E8ED] rounded-xl overflow-hidden shadow-card">
-            <div className="px-5 py-3.5 border-b border-[#E2E8ED] flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#14283D]">Transaction Document Repository</h2>
-              <span className="text-[11px] text-[#738091]">Private signed-URL access only</span>
-            </div>
-            <div className="divide-y divide-[#E2E8ED]">
-              {docs.length === 0 ? (
-                <p className="p-8 text-center text-xs text-[#738091]">Upload PDFs or images above to begin automated extraction.</p>
-              ) : (
-                docs.map((doc) => (
-                  <div key={doc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-[#14283D]">{doc.filename}</span>
-                        <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${statusBadgeClass(doc.processing_status)}`}>
+          <SurfaceCard
+            title="Transaction Document Repository"
+            subtitle="Private HMAC signed-URL access only"
+            noPadding
+          >
+            {docs.length === 0 ? (
+              <EmptyState
+                icon={FileText}
+                title="No documents uploaded"
+                description="Upload PDFs or images above to begin automated trade extraction."
+              />
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {docs.map((doc) => (
+                  <div key={doc.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/50 transition-colors">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-semibold text-slate-900 truncate">{doc.filename}</span>
+                        <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold capitalize ${statusBadgeClass(doc.processing_status)}`}>
                           {doc.processing_status}
                         </span>
                         {doc.prompt_injection_flagged && (
-                          <span className="px-2 py-0.5 rounded bg-[#C84F55]/10 text-[#C84F55] text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[10px] font-semibold">
                             UNTRUSTED TEXT SANITIZED
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#738091] mt-1">
+                      <p className="text-[11px] text-slate-500 mt-1 font-mono">
                         {doc.page_count} page(s) · Confidence {doc.classification_confidence ? `${(doc.classification_confidence * 100).toFixed(0)}%` : "Manual"}
                       </p>
-                      {doc.processing_error && (
-                        <p className="text-[11px] text-[#D69B36] mt-1">{doc.processing_error}</p>
-                      )}
+                      {doc.processing_error && <p className="text-[11px] text-amber-700 mt-1">{doc.processing_error}</p>}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -458,10 +480,12 @@ export default function TransactionWorkspacePage() {
                         value={doc.category}
                         disabled={!canWrite}
                         onChange={(e) => void handleOverrideCategory(doc.id, e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#E2E8ED] text-xs bg-white font-medium disabled:opacity-60"
+                        className={`${selectCls} py-1.5 text-xs`}
                       >
                         {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>{c}</option>
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
                         ))}
                       </select>
                       <button
@@ -470,7 +494,7 @@ export default function TransactionWorkspacePage() {
                           setSelectedDocId(doc.id);
                           setTab("extraction");
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-[#E2E8ED] text-xs font-semibold hover:bg-[#F5F7F8]"
+                        className={secondaryBtnCls}
                       >
                         Inspect Fields
                       </button>
@@ -478,7 +502,7 @@ export default function TransactionWorkspacePage() {
                         href={resolveBackendUrl(doc.signed_preview_url)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#E2E8ED] text-xs font-semibold hover:bg-[#F5F7F8]"
+                        className={secondaryBtnCls}
                       >
                         Preview <ExternalLink className="w-3 h-3" />
                       </a>
@@ -488,7 +512,7 @@ export default function TransactionWorkspacePage() {
                             type="button"
                             onClick={() => void handleRetryDoc(doc.id)}
                             title="Retry extraction"
-                            className="p-1.5 rounded-lg border border-[#E2E8ED] text-[#738091] hover:text-[#14283D]"
+                            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                           </button>
@@ -496,7 +520,7 @@ export default function TransactionWorkspacePage() {
                             type="button"
                             onClick={() => void handleDeleteDoc(doc.id)}
                             title="Delete document"
-                            className="p-1.5 rounded-lg border border-[#E2E8ED] text-[#738091] hover:text-[#C84F55]"
+                            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-600"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -504,29 +528,33 @@ export default function TransactionWorkspacePage() {
                       )}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
+                ))}
+              </div>
+            )}
+          </SurfaceCard>
         </div>
       )}
 
       {/* TAB: EXTRACTION & EVIDENCE */}
       {tab === "extraction" && (
-        <div className="grid lg:grid-cols-12 gap-6">
+        <div className="grid lg:grid-cols-12 gap-5">
           <div className="lg:col-span-3 space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#738091] px-1">Select Document</p>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 px-1">
+              Select Document
+            </p>
             {docs.map((d) => (
               <button
                 key={d.id}
                 type="button"
                 onClick={() => setSelectedDocId(d.id)}
-                className={`w-full text-left p-3 rounded-xl border text-xs ${
-                  activeDocId === d.id ? "bg-white border-[#168C85] shadow-sm" : "bg-white/60 border-[#E2E8ED]"
+                className={`w-full text-left p-3 rounded-xl border text-xs transition-all ${
+                  activeDocId === d.id
+                    ? "bg-white border-teal-600 shadow-sm ring-2 ring-teal-600/10"
+                    : "bg-white/75 border-slate-200/80 hover:border-slate-300"
                 }`}
               >
-                <p className="font-bold text-[#14283D]">{d.category}</p>
-                <p className="text-[#738091] truncate mt-0.5">{d.filename}</p>
+                <p className="font-semibold text-slate-900">{d.category}</p>
+                <p className="text-slate-500 truncate mt-0.5">{d.filename}</p>
               </button>
             ))}
           </div>
@@ -534,45 +562,43 @@ export default function TransactionWorkspacePage() {
           <div className="lg:col-span-9 space-y-5">
             {docDetails ? (
               <>
-                <div className="bg-white border border-[#E2E8ED] rounded-xl overflow-hidden shadow-card">
-                  <div className="px-5 py-3.5 border-b border-[#E2E8ED] flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#14283D]">{docDetails.document.category} — Structured Fields</h3>
-                      <p className="text-[11px] text-[#738091]">
-                        Original extracted values are preserved immutably when manual corrections are saved.
-                      </p>
-                    </div>
+                <SurfaceCard
+                  title={`${docDetails.document.category} — Structured Fields`}
+                  subtitle="Original extracted values remain preserved immutably alongside manual edits"
+                  noPadding
+                  action={
                     <a
                       href={resolveBackendUrl(docDetails.document.signed_preview_url)}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-xs font-semibold text-[#168C85] inline-flex items-center gap-1"
+                      className="text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1"
                     >
                       Open Original File <ExternalLink className="w-3.5 h-3.5" />
                     </a>
-                  </div>
-
-                  <div className="divide-y divide-[#E2E8ED]">
-                    {docDetails.fields.length === 0 ? (
-                      <p className="p-6 text-xs text-[#738091]">No structured fields extracted from this document.</p>
-                    ) : (
-                      docDetails.fields.map((f) => (
+                  }
+                >
+                  {docDetails.fields.length === 0 ? (
+                    <p className="p-6 text-xs text-slate-500">No structured fields extracted from this document.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {docDetails.fields.map((f) => (
                         <div key={f.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-[#14283D]">{f.field_label}</span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F5F7F8] text-[#738091]">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-slate-900">{f.field_label}</span>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                                 Page {f.page_number} · {f.confidence_tier} ({(f.confidence_score * 100).toFixed(0)}%)
                               </span>
                             </div>
                             {f.evidence_snippet && (
-                              <p className="text-[11px] font-mono text-[#738091] bg-[#F5F7F8] px-2 py-1 rounded">
+                              <p className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200/70 px-2.5 py-1 rounded-md">
                                 Evidence: &quot;{f.evidence_snippet}&quot;
                               </p>
                             )}
                             {f.corrected_value && (
-                              <p className="text-[11px] text-[#31876B]">
-                                Original extracted: <span className="line-through font-mono">{f.original_value}</span> → Corrected: <strong className="font-mono">{f.corrected_value}</strong>
+                              <p className="text-[11px] text-emerald-700">
+                                Original: <span className="line-through font-mono">{f.original_value}</span> → Corrected:{" "}
+                                <strong className="font-mono">{f.corrected_value}</strong>
                               </p>
                             )}
                           </div>
@@ -583,26 +609,26 @@ export default function TransactionWorkspacePage() {
                                 <input
                                   value={editValue}
                                   onChange={(e) => setEditValue(e.target.value)}
-                                  className="px-2.5 py-1.5 rounded border border-[#168C85] text-xs font-mono"
+                                  className={`${inputCls} font-mono py-1.5 w-44`}
                                 />
                                 <button
                                   type="button"
                                   onClick={() => void handleSaveFieldCorrection(f.id)}
-                                  className="px-2.5 py-1.5 rounded bg-[#168C85] text-white text-xs font-semibold"
+                                  className={accentBtnCls}
                                 >
                                   Save
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setEditingFieldId(null)}
-                                  className="px-2 py-1.5 text-xs text-[#738091]"
+                                  className="px-2 py-1.5 text-xs text-slate-500 hover:text-slate-900"
                                 >
                                   Cancel
                                 </button>
                               </>
                             ) : (
                               <>
-                                <span className="text-xs font-mono font-bold text-[#14283D]">{f.active_value}</span>
+                                <span className="text-xs font-mono font-semibold text-slate-900">{f.active_value}</span>
                                 {canWrite && (
                                   <button
                                     type="button"
@@ -610,7 +636,7 @@ export default function TransactionWorkspacePage() {
                                       setEditingFieldId(f.id);
                                       setEditValue(f.active_value || "");
                                     }}
-                                    className="p-1.5 rounded border border-[#E2E8ED] hover:bg-[#F5F7F8] text-[#738091]"
+                                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-500 hover:text-slate-900"
                                     title="Correct field value"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
@@ -620,30 +646,34 @@ export default function TransactionWorkspacePage() {
                             )}
                           </div>
                         </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* Extracted Page Text */}
-                <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#738091] mb-3">Extracted Page Text</h4>
-                  {docDetails.pages.map((p) => (
-                    <div key={p.page_number} className="mb-3 last:mb-0">
-                      <p className="text-[11px] font-mono text-[#168C85] mb-1">
-                        Page {p.page_number} · Method: {p.extraction_method}
-                      </p>
-                      <pre className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED] text-[11px] font-mono whitespace-pre-wrap max-h-48 overflow-y-auto">
-                        {p.raw_text || "[No machine-readable text extracted]"}
-                      </pre>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  )}
+                </SurfaceCard>
+
+                <SurfaceCard title="Extracted Page Text" subtitle="Raw OCR / PDF text extracted per page">
+                  <div className="space-y-3">
+                    {docDetails.pages.map((p) => (
+                      <div key={p.page_number}>
+                        <p className="text-[11px] font-mono text-teal-700 mb-1">
+                          Page {p.page_number} · Method: {p.extraction_method}
+                        </p>
+                        <pre className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-mono whitespace-pre-wrap max-h-48 overflow-y-auto text-slate-700">
+                          {p.raw_text || "[No machine-readable text extracted]"}
+                        </pre>
+                      </div>
+                    ))}
+                  </div>
+                </SurfaceCard>
               </>
             ) : (
-              <div className="bg-white border border-[#E2E8ED] rounded-xl p-8 text-center text-xs text-[#738091]">
-                Upload a document to inspect extracted fields and page evidence.
-              </div>
+              <SurfaceCard>
+                <EmptyState
+                  icon={FileText}
+                  title="Select or upload a document"
+                  description="Upload a document in the Documents tab to inspect structured fields and raw page evidence."
+                />
+              </SurfaceCard>
             )}
           </div>
         </div>
@@ -653,73 +683,79 @@ export default function TransactionWorkspacePage() {
       {tab === "verification" && (
         <div className="space-y-4">
           {findings.length === 0 ? (
-            <div className="bg-white border border-[#E2E8ED] rounded-xl p-8 text-center space-y-3">
-              <CheckCircle2 className="w-8 h-8 text-[#31876B] mx-auto" />
-              <p className="text-sm font-bold text-[#14283D]">No Discrepancies Flagged</p>
-              <p className="text-xs text-[#738091]">Upload documents and click &quot;Run Verification&quot; to evaluate cross-document rules.</p>
-            </div>
+            <SurfaceCard>
+              <EmptyState
+                icon={CheckCircle2}
+                title="No Discrepancies Flagged"
+                description="Upload documents and click Run Verification to evaluate cross-document, LC, and India EXIM rules."
+              />
+            </SurfaceCard>
           ) : (
             findings.map((fn) => (
-              <div key={fn.id} className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className={`px-2.5 py-0.5 rounded border text-[11px] font-bold ${severityBadgeClass(fn.severity)}`}>
-                      {fn.severity}
-                    </span>
-                    <h3 className="text-sm font-bold text-[#14283D]">{fn.title}</h3>
-                  </div>
-                  <span className="text-[11px] font-mono text-[#738091]">{fn.rule_reference}</span>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED]">
-                    <p className="text-[11px] font-semibold text-[#738091]">{fn.doc_a_name || "Document A"}</p>
-                    <p className="font-mono font-bold text-[#14283D] mt-1">{fn.doc_a_value || "—"}</p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-[#C84F55]/5 border border-[#C84F55]/25">
-                    <p className="text-[11px] font-semibold text-[#738091]">{fn.doc_b_name || "Document B"}</p>
-                    <p className="font-mono font-bold text-[#C84F55] mt-1">{fn.doc_b_value || "—"}</p>
-                  </div>
-                </div>
-
-                <div className="grid md:grid-cols-3 gap-4 text-xs">
-                  <div>
-                    <p className="font-bold text-[#14283D]">What &amp; Why Detected</p>
-                    <p className="text-[#738091] mt-1">{fn.reason}</p>
-                  </div>
-                  <div>
-                    <p className="font-bold text-[#14283D]">Operational Impact</p>
-                    <p className="text-[#738091] mt-1">{fn.why_it_matters}</p>
-                  </div>
-                  <div>
-                    <p className="font-bold text-[#14283D]">Recommended Next Action</p>
-                    <p className="text-[#168C85] font-medium mt-1">{fn.recommended_action}</p>
-                    <p className="text-[11px] text-[#738091] mt-1">Evidence: {fn.evidence_location}</p>
-                  </div>
-                </div>
-
-                {fn.correction_task && (
-                  <div className="pt-3 border-t border-[#E2E8ED] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#14283D]">Correction Owner:</span>
-                      <span className="text-[#738091]">{fn.correction_task.owner_party}</span>
+              <SurfaceCard key={fn.id}>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className={`px-2.5 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${severityBadgeClass(fn.severity)}`}>
+                        {fn.severity}
+                      </span>
+                      <h3 className="text-sm font-semibold text-slate-900">{fn.title}</h3>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#738091]">Resolution Status:</span>
-                      <select
-                        value={fn.correction_task.status}
-                        disabled={!canWrite}
-                        onChange={(e) => void handleUpdateTask(fn.correction_task!.id, e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#E2E8ED] bg-white font-semibold disabled:opacity-60"
-                      >
-                        {CORRECTION_STATUSES.map((s) => (
-                          <option key={s} value={s}>{s.replace(/_/g, " ").toUpperCase()}</option>
-                        ))}
-                      </select>
+                    <span className="text-[11px] font-mono text-slate-500">{fn.rule_reference}</span>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                      <p className="text-[11px] font-medium text-slate-500">{fn.doc_a_name || "Document A"}</p>
+                      <p className="font-mono font-semibold text-slate-900 mt-1">{fn.doc_a_value || "—"}</p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-red-50/70 border border-red-200/80">
+                      <p className="text-[11px] font-medium text-slate-600">{fn.doc_b_name || "Document B"}</p>
+                      <p className="font-mono font-semibold text-red-700 mt-1">{fn.doc_b_value || "—"}</p>
                     </div>
                   </div>
-                )}
-              </div>
+
+                  <div className="grid md:grid-cols-3 gap-4 text-xs">
+                    <div>
+                      <p className="font-semibold text-slate-900">What &amp; Why Detected</p>
+                      <p className="text-slate-600 mt-1 leading-relaxed">{fn.reason}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-slate-900">Operational Impact</p>
+                      <p className="text-slate-600 mt-1 leading-relaxed">{fn.why_it_matters}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-slate-900">Recommended Next Action</p>
+                      <p className="text-teal-700 font-medium mt-1 leading-relaxed">{fn.recommended_action}</p>
+                      <p className="text-[11px] font-mono text-slate-500 mt-1">Evidence: {fn.evidence_location}</p>
+                    </div>
+                  </div>
+
+                  {fn.correction_task && (
+                    <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-900">Correction Owner:</span>
+                        <span className="text-slate-600">{fn.correction_task.owner_party}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-slate-500">Resolution Status:</span>
+                        <select
+                          value={fn.correction_task.status}
+                          disabled={!canWrite}
+                          onChange={(e) => void handleUpdateTask(fn.correction_task!.id, e.target.value)}
+                          className={`${selectCls} py-1 text-xs font-medium`}
+                        >
+                          {CORRECTION_STATUSES.map((s) => (
+                            <option key={s} value={s}>
+                              {s.replace(/_/g, " ").toUpperCase()}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </SurfaceCard>
             ))
           )}
         </div>
@@ -727,67 +763,112 @@ export default function TransactionWorkspacePage() {
 
       {/* TAB: LC INTELLIGENCE */}
       {tab === "lc" && (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl p-6 shadow-card space-y-5">
+        <SurfaceCard title="Letter of Credit Consistency Checklist">
           {!lcData?.lc_record ? (
-            <p className="text-xs text-[#738091]">No Letter of Credit uploaded in this transaction. Upload an LC PDF and run Verification to populate LC Intelligence.</p>
+            <EmptyState
+              icon={Landmark}
+              title="No Letter of Credit extracted"
+              description="Upload an LC PDF in the Documents tab and click Run Verification to populate LC Intelligence."
+            />
           ) : (
-            <>
-              <div className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED] text-xs text-[#233244]">
+            <div className="space-y-5">
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-700">
                 <strong>Scope Notice:</strong> {lcData.lc_record.rule_standard_note}
               </div>
               <div className="grid sm:grid-cols-3 gap-4 text-xs">
-                <div><span className="text-[#738091]">LC Number:</span> <strong className="font-mono">{lcData.lc_record.lc_number || "—"}</strong></div>
-                <div><span className="text-[#738091]">Issuing Bank:</span> <strong>{lcData.lc_record.issuing_bank || "—"}</strong></div>
-                <div><span className="text-[#738091]">Max Amount:</span> <strong className="font-mono">{lcData.lc_record.currency} {lcData.lc_record.max_amount || "—"}</strong></div>
-                <div><span className="text-[#738091]">Expiry Date:</span> <strong className="font-mono">{lcData.lc_record.expiry_date || "—"}</strong></div>
-                <div><span className="text-[#738091]">Latest Shipment:</span> <strong className="font-mono">{lcData.lc_record.latest_shipment_date || "—"}</strong></div>
-                <div><span className="text-[#738091]">Presentation Period:</span> <strong>{lcData.lc_record.presentation_period_days ? `${lcData.lc_record.presentation_period_days} days` : "—"}</strong></div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
+                  <span className="text-slate-500">LC Number</span>
+                  <p className="mt-1 font-mono font-semibold text-slate-900">{lcData.lc_record.lc_number || "—"}</p>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
+                  <span className="text-slate-500">Issuing Bank</span>
+                  <p className="mt-1 font-semibold text-slate-900">{lcData.lc_record.issuing_bank || "—"}</p>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
+                  <span className="text-slate-500">Max Amount</span>
+                  <p className="mt-1 font-mono font-semibold text-slate-900">
+                    {lcData.lc_record.currency} {lcData.lc_record.max_amount || "—"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
+                  <span className="text-slate-500">Expiry Date</span>
+                  <p className="mt-1 font-mono font-semibold text-slate-900">{lcData.lc_record.expiry_date || "—"}</p>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
+                  <span className="text-slate-500">Latest Shipment</span>
+                  <p className="mt-1 font-mono font-semibold text-slate-900">
+                    {lcData.lc_record.latest_shipment_date || "—"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
+                  <span className="text-slate-500">Presentation Period</span>
+                  <p className="mt-1 font-mono font-semibold text-slate-900">
+                    {lcData.lc_record.presentation_period_days
+                      ? `${lcData.lc_record.presentation_period_days} days`
+                      : "—"}
+                  </p>
+                </div>
               </div>
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#14283D]">Explainable LC Checklist</h3>
+              <div className="space-y-2.5">
+                <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                  Explainable LC Checklist
+                </h3>
                 {(lcData.lc_record.checklist_results || []).map((chk: any) => (
-                  <div key={chk.check_id} className="p-3.5 rounded-lg border border-[#E2E8ED] flex items-start justify-between gap-4 text-xs">
+                  <div
+                    key={chk.check_id}
+                    className="p-3.5 rounded-lg border border-slate-200/80 flex items-start justify-between gap-4 text-xs"
+                  >
                     <div>
-                      <p className="font-bold text-[#14283D]">{chk.title}</p>
-                      <p className="text-[#738091] mt-0.5">{chk.detail}</p>
-                      <p className="text-[10px] font-mono text-[#738091] mt-1">{chk.category_reference}</p>
+                      <p className="font-semibold text-slate-900">{chk.title}</p>
+                      <p className="text-slate-600 mt-0.5">{chk.detail}</p>
+                      <p className="text-[10px] font-mono text-slate-500 mt-1">{chk.category_reference}</p>
                     </div>
-                    <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${statusBadgeClass(chk.status)}`}>
+                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase shrink-0 ${statusBadgeClass(chk.status)}`}>
                       {chk.status}
                     </span>
                   </div>
                 ))}
               </div>
-            </>
+            </div>
           )}
-        </div>
+        </SurfaceCard>
       )}
 
       {/* TAB: INDIA EXIM COMPLIANCE */}
       {tab === "compliance" && (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl p-6 shadow-card space-y-3">
+        <SurfaceCard title="India EXIM Regulatory Evaluation">
           {compliance.length === 0 ? (
-            <p className="text-xs text-[#738091]">Run Verification to evaluate India EXIM regulatory checks.</p>
+            <EmptyState
+              icon={Scale}
+              title="No compliance evaluations yet"
+              description="Run Verification to evaluate DGFT, CBIC, ICEGATE, and RBI checks for this shipment."
+            />
           ) : (
-            compliance.map((c) => (
-              <div key={c.id} className="p-4 rounded-xl border border-[#E2E8ED] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-[#168C85]">{c.rule_code}</span>
-                    <span className="font-bold text-[#14283D]">{c.rule_name}</span>
+            <div className="space-y-3">
+              {compliance.map((c) => (
+                <div
+                  key={c.id}
+                  className="p-4 rounded-xl border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-semibold text-teal-700">{c.rule_code}</span>
+                      <span className="font-semibold text-slate-900">{c.rule_name}</span>
+                    </div>
+                    <p className="text-slate-700 mt-1">{c.explanation}</p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Authority: {c.authority} ({c.jurisdiction}) · Verified: {c.last_verified_date} · Source:{" "}
+                      {c.source_reference}
+                    </p>
                   </div>
-                  <p className="text-[#233244] mt-1">{c.explanation}</p>
-                  <p className="text-[11px] text-[#738091] mt-1">
-                    Authority: {c.authority} ({c.jurisdiction}) · Verified: {c.last_verified_date} · Source: {c.source_reference}
-                  </p>
+                  <span className={`px-2.5 py-1 rounded-md border text-[10px] font-semibold uppercase shrink-0 ${statusBadgeClass(c.status)}`}>
+                    {c.status}
+                  </span>
                 </div>
-                <span className={`px-2.5 py-1 rounded border text-[11px] font-bold uppercase shrink-0 ${statusBadgeClass(c.status)}`}>
-                  {c.status}
-                </span>
-              </div>
-            ))
+              ))}
+            </div>
           )}
-        </div>
+        </SurfaceCard>
       )}
 
       {/* TAB: AI COPILOT */}
@@ -795,36 +876,42 @@ export default function TransactionWorkspacePage() {
 
       {/* TAB: REPORTS & TEAM COLLABORATION */}
       {tab === "reports" && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#14283D]">PDF Verification Reports</h3>
-              {canWrite && (
+        <div className="grid lg:grid-cols-2 gap-5">
+          <SurfaceCard
+            title="PDF Verification Reports"
+            action={
+              canWrite && (
                 <button
                   type="button"
                   onClick={handleGenerateReport}
                   disabled={generatingReport}
-                  className="px-3 py-1.5 rounded-lg bg-[#168C85] text-white text-xs font-semibold"
+                  className={accentBtnCls}
                 >
                   {generatingReport ? "Generating..." : "New PDF Report"}
                 </button>
-              )}
-            </div>
+              )
+            }
+          >
             <div className="space-y-2.5">
               {reports.length === 0 ? (
-                <p className="text-xs text-[#738091]">No reports generated yet.</p>
+                <p className="text-xs text-slate-500">No reports generated yet.</p>
               ) : (
                 reports.map((r: any) => (
-                  <div key={r.id} className="p-3.5 rounded-lg border border-[#E2E8ED] flex items-center justify-between text-xs">
+                  <div
+                    key={r.id}
+                    className="p-3.5 rounded-lg border border-slate-200/80 flex items-center justify-between text-xs"
+                  >
                     <div>
-                      <p className="font-mono font-bold text-[#14283D]">{r.audit_reference}</p>
-                      <p className="text-[11px] text-[#738091]">{formatDate(r.created_at)} · Status: {r.overall_status}</p>
+                      <p className="font-mono font-semibold text-slate-900">{r.audit_reference}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {formatDate(r.created_at)} · Status: {r.overall_status}
+                      </p>
                     </div>
                     <a
                       href={resolveBackendUrl(r.download_url)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#14283D] text-white font-semibold"
+                      className={primaryBtnCls}
                     >
                       <Download className="w-3.5 h-3.5" />
                       Download PDF
@@ -833,39 +920,40 @@ export default function TransactionWorkspacePage() {
                 ))
               )}
             </div>
-          </div>
+          </SurfaceCard>
 
-          <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card space-y-4">
-            <h3 className="text-sm font-bold text-[#14283D]">Team Notes &amp; Review Discussion</h3>
-            <div className="space-y-2.5 max-h-64 overflow-y-auto">
-              {comments.length === 0 ? (
-                <p className="text-xs text-[#738091]">No internal notes posted yet.</p>
-              ) : (
-                comments.map((c: any) => (
-                  <div key={c.id} className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED] text-xs">
-                    <div className="flex justify-between font-semibold text-[#14283D]">
-                      <span>{c.author_name}</span>
-                      <span className="text-[11px] text-[#738091]">{formatDate(c.created_at)}</span>
+          <SurfaceCard title="Team Notes & Review Discussion">
+            <div className="space-y-4">
+              <div className="space-y-2.5 max-h-64 overflow-y-auto">
+                {comments.length === 0 ? (
+                  <p className="text-xs text-slate-500">No internal notes posted yet.</p>
+                ) : (
+                  comments.map((c: any) => (
+                    <div key={c.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-xs">
+                      <div className="flex justify-between font-semibold text-slate-900">
+                        <span>{c.author_name}</span>
+                        <span className="text-[11px] font-mono text-slate-500">{formatDate(c.created_at)}</span>
+                      </div>
+                      <p className="mt-1 text-slate-700 leading-relaxed">{c.body}</p>
                     </div>
-                    <p className="mt-1 text-[#233244]">{c.body}</p>
-                  </div>
-                ))
+                  ))
+                )}
+              </div>
+              {canWrite && (
+                <form onSubmit={handleAddComment} className="flex gap-2">
+                  <input
+                    value={commentBody}
+                    onChange={(e) => setCommentBody(e.target.value)}
+                    placeholder="Add internal review note or escalation comment..."
+                    className={`${inputCls} flex-1`}
+                  />
+                  <button type="submit" className={primaryBtnCls}>
+                    Post
+                  </button>
+                </form>
               )}
             </div>
-            {canWrite && (
-              <form onSubmit={handleAddComment} className="flex gap-2">
-                <input
-                  value={commentBody}
-                  onChange={(e) => setCommentBody(e.target.value)}
-                  placeholder="Add internal review note or escalation comment..."
-                  className="flex-1 px-3 py-2 rounded-lg border border-[#E2E8ED] text-xs"
-                />
-                <button type="submit" className="px-4 py-2 rounded-lg bg-[#14283D] text-white text-xs font-semibold">
-                  Post
-                </button>
-              </form>
-            )}
-          </div>
+          </SurfaceCard>
         </div>
       )}
     </div>

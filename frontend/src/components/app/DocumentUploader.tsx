@@ -97,12 +97,12 @@ export function DocumentUploader({
         onClick={() => {
           if (!disabled) inputRef.current?.click();
         }}
-        className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${
+        className={`rounded-xl border-2 border-dashed p-7 text-center transition-all ${
           disabled
-            ? "border-[#E2E8ED] bg-[#F5F7F8]/60 opacity-60 cursor-not-allowed"
+            ? "border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed"
             : dragging
-            ? "cursor-pointer border-[#168C85] bg-[#E8F4F0]/60"
-            : "cursor-pointer border-[#DCE4E9] bg-[#F5F7F8] hover:border-[#168C85]/60"
+              ? "cursor-pointer border-teal-600 bg-teal-50/60"
+              : "cursor-pointer border-slate-200/90 bg-slate-50/70 hover:border-teal-600/60 hover:bg-white"
         }`}
       >
         <input
@@ -114,38 +114,44 @@ export function DocumentUploader({
           onChange={(e) => void handleFiles(e.target.files)}
         />
         {uploading ? (
-          <div className="flex flex-col items-center gap-2">
-            <Loader2 className="w-7 h-7 text-[#168C85] animate-spin" />
-            <p className="text-sm font-semibold text-[#14283D]">Validating, Hashing &amp; Extracting Trade Intelligence...</p>
+          <div className="flex flex-col items-center gap-2.5">
+            <Loader2 className="w-6 h-6 text-teal-600 animate-spin" />
+            <p className="text-xs font-semibold text-slate-900">
+              Validating, Hashing &amp; Extracting Trade Intelligence...
+            </p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2">
-            <FileUp className="w-7 h-7 text-[#168C85]" />
-            <p className="text-sm font-bold text-[#14283D]">Drag &amp; drop trade documents or click to browse</p>
-            <p className="text-xs text-[#738091]">
-              Supports multiple PDF, JPG, JPEG, PNG, or TIFF files (max 25 MB each). SHA-256 duplicate protection enabled.
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-teal-700 shadow-sm">
+              <FileUp className="w-5 h-5" />
+            </div>
+            <p className="text-[13px] font-semibold text-slate-900">
+              Drag &amp; drop trade documents or click to browse
+            </p>
+            <p className="text-xs text-slate-500">
+              PDF, JPG, PNG, or TIFF up to 25 MB each · Automatic SHA-256 duplicate protection
             </p>
           </div>
         )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-[#C84F55]/10 border border-[#C84F55]/30 text-xs text-[#C84F55] flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {summary && summary.length > 0 && (
-        <div className="p-3 rounded-lg bg-[#E8F4F0] border border-[#168C85]/30 text-xs space-y-1">
+        <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs space-y-1.5">
           {summary.map((item) => (
-            <div key={item.document.id} className="flex items-center justify-between gap-2 text-[#14283D]">
+            <div key={item.document.id} className="flex items-center justify-between gap-2 text-slate-900">
               <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#31876B]" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                 {item.document.filename} → <strong>{item.document.category}</strong>
               </span>
-              <span className="font-mono text-[11px] text-[#738091]">
-                {item.duplicate ? "Duplicate Detected (Existing Kept)" : item.document.processing_status}
+              <span className="font-mono text-[11px] text-slate-500">
+                {item.duplicate ? "Duplicate Kept" : item.document.processing_status}
               </span>
             </div>
           ))}

@@ -141,7 +141,7 @@ export function VoiceAssistantStage({
   return (
     <section
       aria-label="Musafir Voice and Digital Consultant Stage"
-      className="relative flex w-full flex-col items-center justify-center rounded-2xl border border-[#DFE6ED] bg-[#FFFFFF] p-4 shadow-sm sm:p-6"
+      className="relative flex w-full flex-col items-center justify-center rounded-2xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"
     >
       {/* Top Status Strip */}
       <div className="flex w-full flex-wrap items-center justify-between gap-2 pb-3">

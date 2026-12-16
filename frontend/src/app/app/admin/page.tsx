@@ -6,6 +6,16 @@ import { Cpu, Lock, PlusCircle, Sliders } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate, statusBadgeClass } from "@/lib/utils";
+import {
+  accentBtnCls,
+  AppPageHeader,
+  BannerAlert,
+  inputCls,
+  MetricTile,
+  selectCls,
+  SkeletonRows,
+  SurfaceCard,
+} from "@/components/app/ui";
 
 export default function AdminPage() {
   const { activeOrg, user } = useAuth();
@@ -62,180 +72,209 @@ export default function AdminPage() {
 
   if (error) {
     return (
-      <div className="bg-white border border-[#E2E8ED] rounded-xl p-8 text-center text-xs text-[#C84F55]">
+      <BannerAlert tone="error">
         {error instanceof Error ? error.message : "Administrator permission required."}
-      </div>
+      </BannerAlert>
     );
   }
 
   if (isLoading || !data) {
-    return <div className="py-12 text-center text-xs text-[#738091]">Loading system administration...</div>;
+    return (
+      <SurfaceCard noPadding>
+        <SkeletonRows rows={5} />
+      </SurfaceCard>
+    );
   }
 
   const h = data.system_health;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold text-[#14283D]">Administration &amp; System Control</h1>
-        <p className="text-xs text-[#738091] mt-1">
-          System health, AI provider integration readiness, extraction jobs, feature flags, and security audit logs. API credentials are never exposed to frontend code.
-        </p>
+      <AppPageHeader
+        eyebrow="Platform Control"
+        title="Administration & System Health"
+        description="System readiness, AI provider status, extraction jobs, feature flags, and security audit logs. API credentials stay strictly server-side."
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <MetricTile label="System Status" value={h.status.toUpperCase()} tone="emerald" />
+        <MetricTile label="Default AI Mode" value={h.ai_default_provider} />
+        <MetricTile label="Gemini Key" value={h.gemini_configured ? "Configured" : "Fallback"} />
+        <MetricTile label="OpenAI Key" value={h.openai_configured ? "Configured" : "Not Set"} />
+        <MetricTile label="Failed Jobs" value={String(h.failed_jobs)} tone={h.failed_jobs > 0 ? "crimson" : "default"} />
       </div>
 
-      {/* Health Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
-        {[
-          { label: "System Status", val: h.status.toUpperCase() },
-          { label: "Default AI Mode", val: h.ai_default_provider },
-          { label: "Gemini Key", val: h.gemini_configured ? "Configured" : "Not Set (Fallback)" },
-          { label: "OpenAI Key", val: h.openai_configured ? "Configured" : "Not Set" },
-          { label: "Failed Jobs", val: String(h.failed_jobs) },
-        ].map((item) => (
-          <div key={item.label} className="bg-white border border-[#E2E8ED] rounded-xl p-4 shadow-card">
-            <span className="text-[#738091]">{item.label}</span>
-            <p className="mt-1.5 text-sm font-bold text-[#14283D] font-mono">{item.val}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid lg:grid-cols-2 gap-6">
-        {/* Integrations & Feature Flags (Super Admin only) */}
+      <div className="grid lg:grid-cols-2 gap-5">
         {user?.is_super_admin && (
-          <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card space-y-3">
-            <h2 className="text-sm font-bold text-[#14283D] flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#168C85]" />
-              Provider &amp; Regulatory Integrations
-            </h2>
+          <SurfaceCard
+            title={
+              <span className="inline-flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-teal-600" />
+                Provider &amp; Regulatory Integrations
+              </span>
+            }
+          >
             <div className="space-y-2.5 text-xs">
               {data.integrations.map((i: any) => (
-                <div key={i.provider_key} className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED]">
+                <div key={i.provider_key} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#14283D]">{i.display_name}</span>
-                    <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${statusBadgeClass(i.is_enabled ? "pass" : "warning")}`}>
+                    <span className="font-semibold text-slate-900">{i.display_name}</span>
+                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${statusBadgeClass(i.is_enabled ? "pass" : "warning")}`}>
                       {i.is_enabled ? "ACTIVE" : "STANDBY"}
                     </span>
                   </div>
-                  <p className="text-[#738091] mt-1">{i.status_message}</p>
+                  <p className="text-slate-600 mt-1">{i.status_message}</p>
                 </div>
               ))}
             </div>
-          </div>
+          </SurfaceCard>
         )}
 
         {user?.is_super_admin && (
-          <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card space-y-3">
-            <h2 className="text-sm font-bold text-[#14283D] flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[#168C85]" />
-              Platform Feature Flags
-            </h2>
+          <SurfaceCard
+            title={
+              <span className="inline-flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-teal-600" />
+                Platform Feature Flags
+              </span>
+            }
+          >
             <div className="space-y-2.5 text-xs">
               {data.feature_flags.map((f: any) => (
-                <div key={f.flag_key} className="p-3 rounded-lg bg-[#F5F7F8] border border-[#E2E8ED] flex items-center justify-between">
+                <div
+                  key={f.flag_key}
+                  className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2"
+                >
                   <div>
-                    <p className="font-mono font-bold text-[#14283D]">{f.flag_key}</p>
-                    <p className="text-[#738091] mt-0.5">{f.description}</p>
+                    <p className="font-mono font-semibold text-slate-900">{f.flag_key}</p>
+                    <p className="text-slate-600 mt-0.5">{f.description}</p>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-[#31876B]/12 text-[#31876B] font-bold text-[10px]">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-[10px] shrink-0">
                     {f.enabled ? "ENABLED" : "DISABLED"}
                   </span>
                 </div>
               ))}
             </div>
-          </div>
+          </SurfaceCard>
         )}
       </div>
 
-      {/* Super Admin Regulatory Rule Authoring */}
       {user?.is_super_admin && (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl p-5 shadow-card space-y-4">
-          <h2 className="text-sm font-bold text-[#14283D] flex items-center gap-2">
-            <PlusCircle className="w-4 h-4 text-[#168C85]" />
-            Regulatory Rule Registry ({rules.length})
-          </h2>
-          {ruleError && <div className="p-2.5 rounded bg-[#C84F55]/10 text-xs text-[#C84F55]">{ruleError}</div>}
-          {ruleMsg && <div className="p-2.5 rounded bg-[#E8F4F0] text-xs text-[#31876B]">{ruleMsg}</div>}
+        <SurfaceCard
+          title={
+            <span className="inline-flex items-center gap-2">
+              <PlusCircle className="w-4 h-4 text-teal-600" />
+              Regulatory Rule Registry ({rules.length})
+            </span>
+          }
+        >
+          {ruleError && <div className="mb-3"><BannerAlert tone="error">{ruleError}</BannerAlert></div>}
+          {ruleMsg && <div className="mb-3"><BannerAlert tone="success">{ruleMsg}</BannerAlert></div>}
           <form onSubmit={handleCreateRule} className="grid sm:grid-cols-5 gap-2.5 text-xs">
-            <input required value={ruleCode} onChange={(e) => setRuleCode(e.target.value)} placeholder="IN-DGFT-NEW-005" className="px-3 py-2 rounded-lg border border-[#E2E8ED] font-mono uppercase" />
-            <input required value={ruleName} onChange={(e) => setRuleName(e.target.value)} placeholder="Rule Title" className="px-3 py-2 rounded-lg border border-[#E2E8ED] sm:col-span-2" />
-            <input value={sourceRef} onChange={(e) => setSourceRef(e.target.value)} placeholder="DGFT Circular / Ref" className="px-3 py-2 rounded-lg border border-[#E2E8ED]" />
+            <input
+              required
+              value={ruleCode}
+              onChange={(e) => setRuleCode(e.target.value)}
+              placeholder="IN-DGFT-NEW-005"
+              className={`${inputCls} font-mono uppercase`}
+            />
+            <input
+              required
+              value={ruleName}
+              onChange={(e) => setRuleName(e.target.value)}
+              placeholder="Rule Title"
+              className={`${inputCls} sm:col-span-2`}
+            />
+            <input
+              value={sourceRef}
+              onChange={(e) => setSourceRef(e.target.value)}
+              placeholder="DGFT Circular / Ref"
+              className={inputCls}
+            />
             <div className="flex gap-2">
-              <select value={authority} onChange={(e) => setAuthority(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#E2E8ED] bg-white">
+              <select value={authority} onChange={(e) => setAuthority(e.target.value)} className={selectCls}>
                 <option value="DGFT">DGFT</option>
                 <option value="CBIC">CBIC</option>
                 <option value="RBI">RBI</option>
                 <option value="ICEGATE">ICEGATE</option>
               </select>
-              <button type="submit" className="flex-1 px-3 py-2 rounded-lg bg-[#168C85] text-white font-bold">
+              <button type="submit" className={accentBtnCls}>
                 Add
               </button>
             </div>
           </form>
-        </div>
+        </SurfaceCard>
       )}
 
-      {/* Extraction Jobs */}
       {(data.recent_jobs || []).length > 0 && (
-        <div className="bg-white border border-[#E2E8ED] rounded-xl overflow-hidden shadow-card">
-          <div className="px-5 py-3.5 border-b border-[#E2E8ED] text-sm font-bold text-[#14283D]">
-            Recent Document Extraction Jobs
-          </div>
+        <SurfaceCard title="Recent Document Extraction Jobs" noPadding>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#F5F7F8] text-[#738091] border-b border-[#E2E8ED]">
+              <thead className="bg-slate-50/90 text-slate-500 font-medium border-b border-slate-200/80">
                 <tr>
-                  <th className="px-4 py-2.5">Document</th>
-                  <th className="px-4 py-2.5">Provider</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Latency</th>
+                  <th className="px-5 py-3">Document</th>
+                  <th className="px-4 py-3">Provider</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Latency</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E2E8ED]">
+              <tbody className="divide-y divide-slate-100">
                 {data.recent_jobs.map((j: any) => (
-                  <tr key={j.id}>
-                    <td className="px-4 py-2.5 font-mono text-[#14283D]">{j.document_id.slice(0, 8)}</td>
-                    <td className="px-4 py-2.5">{j.provider_used || "deterministic"}</td>
+                  <tr key={j.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-2.5 font-mono text-slate-900">{j.document_id.slice(0, 8)}</td>
+                    <td className="px-4 py-2.5 text-slate-700">{j.provider_used || "deterministic"}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${statusBadgeClass(j.status === "completed" ? "pass" : "fail")}`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${statusBadgeClass(
+                          j.status === "completed" ? "pass" : "fail"
+                        )}`}
+                      >
                         {j.status}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 font-mono">{j.duration_ms ? `${j.duration_ms} ms` : "—"}</td>
+                    <td className="px-5 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                      {j.duration_ms ? `${j.duration_ms} ms` : "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </SurfaceCard>
       )}
 
-      {/* Audit Logs */}
-      <div className="bg-white border border-[#E2E8ED] rounded-xl overflow-hidden shadow-card">
-        <div className="px-5 py-3.5 border-b border-[#E2E8ED] flex items-center gap-2">
-          <Lock className="w-4 h-4 text-[#168C85]" />
-          <h2 className="text-sm font-bold text-[#14283D]">Recent Security &amp; Compliance Audit Logs</h2>
-        </div>
+      <SurfaceCard
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Lock className="w-4 h-4 text-teal-600" />
+            Recent Security &amp; Compliance Audit Logs
+          </span>
+        }
+        noPadding
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#F5F7F8] text-[#738091] border-b border-[#E2E8ED]">
+            <thead className="bg-slate-50/90 text-slate-500 font-medium border-b border-slate-200/80">
               <tr>
-                <th className="px-4 py-2.5">Action</th>
-                <th className="px-4 py-2.5">Resource</th>
-                <th className="px-4 py-2.5">Timestamp</th>
+                <th className="px-5 py-3">Action</th>
+                <th className="px-4 py-3">Resource</th>
+                <th className="px-5 py-3 text-right">Timestamp</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E2E8ED]">
+            <tbody className="divide-y divide-slate-100">
               {data.audit_logs.map((a: any) => (
-                <tr key={a.id}>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-[#14283D]">{a.action}</td>
-                  <td className="px-4 py-2.5 text-[#738091]">{a.resource_type} {a.resource_id ? `(${a.resource_id.slice(0, 8)})` : ""}</td>
-                  <td className="px-4 py-2.5 text-[#738091]">{formatDate(a.created_at)}</td>
+                <tr key={a.id} className="hover:bg-slate-50/70">
+                  <td className="px-5 py-2.5 font-mono font-semibold text-slate-900">{a.action}</td>
+                  <td className="px-4 py-2.5 text-slate-600">
+                    {a.resource_type} {a.resource_id ? `(${a.resource_id.slice(0, 8)})` : ""}
+                  </td>
+                  <td className="px-5 py-2.5 text-right font-mono text-slate-500">{formatDate(a.created_at)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </SurfaceCard>
     </div>
   );
 }
