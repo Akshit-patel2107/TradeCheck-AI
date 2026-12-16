@@ -26,17 +26,9 @@ class OrgContext:
         return permission in ROLE_PERMISSIONS.get(self.role, set())
 
 
-def get_current_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    if credentials is None or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication credentials required.",
-        )
+def _resolve_user_from_token(db: Session, raw_token: str) -> User:
     try:
-        payload = decode_token(credentials.credentials)
+        payload = decode_token(raw_token)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -59,13 +51,7 @@ def get_current_user(
     return user
 
 
-def get_org_context(
-    request: Request,
-    x_organisation_id: Optional[str] = Header(default=None, alias="X-Organisation-Id"),
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> OrgContext:
-    org_id = x_organisation_id or request.query_params.get("org_id")
+def resolve_org_context_for_user(db: Session, user: User, org_id: Optional[str] = None) -> OrgContext:
     query = (
         db.query(OrganisationMember, Organisation)
         .join(Organisation, Organisation.id == OrganisationMember.organisation_id)
@@ -98,6 +84,33 @@ def get_org_context(
         membership=membership,
         role=effective_role,
     )
+
+
+def resolve_org_context_from_token(db: Session, raw_token: str, org_id: Optional[str] = None) -> OrgContext:
+    user = _resolve_user_from_token(db, raw_token)
+    return resolve_org_context_for_user(db, user, org_id)
+
+
+def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials required.",
+        )
+    return _resolve_user_from_token(db, credentials.credentials)
+
+
+def get_org_context(
+    request: Request,
+    x_organisation_id: Optional[str] = Header(default=None, alias="X-Organisation-Id"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OrgContext:
+    org_id = x_organisation_id or request.query_params.get("org_id")
+    return resolve_org_context_for_user(db, user, org_id)
 
 
 def require_permission(permission: str):

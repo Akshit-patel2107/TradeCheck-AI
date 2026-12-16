@@ -1,15 +1,19 @@
+import asyncio
+import base64
+import json
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import get_db
-from app.core.deps import OrgContext, get_org_context
+from app.core.database import SessionLocal, get_db
+from app.core.deps import OrgContext, get_org_context, resolve_org_context_from_token
 from app.models import MusafirConversation, MusafirMessage
 from app.services.musafir_engine import run_musafir_turn
+from app.services.voice_service import LangCode, get_voice_status, split_speech_sentences, synthesize_speech
 
 router = APIRouter(prefix="/musafir", tags=["MUSAFIR AI Companion"])
 settings = get_settings()
@@ -36,25 +40,7 @@ class TTSRequest(BaseModel):
 
 @router.get("/status")
 def musafir_status(ctx: OrgContext = Depends(get_org_context)):
-    if settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_VOICE_ID:
-        tts_provider = "elevenlabs"
-    elif settings.OPENAI_API_KEY:
-        tts_provider = "openai_tts_onyx"
-    else:
-        tts_provider = "browser_web_speech_fallback"
-
-    stt_provider = "openai_whisper" if settings.OPENAI_API_KEY else "browser_speech_recognition_fallback"
-    llm_provider = settings.AI_DEFAULT_PROVIDER if (settings.GEMINI_API_KEY or settings.OPENAI_API_KEY) else "deterministic_tools"
-
-    return {
-        "assistant": "MUSAFIR AI",
-        "avatar_asset": "/assets/musafir-avatar.jpg",
-        "supported_languages": ["en", "hi", "gu"],
-        "llm_provider": llm_provider,
-        "tts_provider": tts_provider,
-        "stt_provider": stt_provider,
-        "neural_voice_configured": tts_provider != "browser_web_speech_fallback",
-    }
+    return get_voice_status()
 
 
 @router.get("/conversations")
@@ -116,6 +102,20 @@ def get_messages(conv_id: str, ctx: OrgContext = Depends(get_org_context), db: S
     ]
 
 
+def _serialize_message(reply: MusafirMessage):
+    return {
+        "id": reply.id,
+        "role": reply.role,
+        "language": reply.language,
+        "content": reply.content,
+        "tool_calls_log": reply.tool_calls_log or [],
+        "citations": reply.citations or [],
+        "pending_approval_id": reply.pending_approval_id,
+        "provider_used": reply.provider_used,
+        "created_at": reply.created_at.isoformat() if reply.created_at else None,
+    }
+
+
 @router.post("/chat")
 def musafir_chat(payload: ChatTurnRequest, ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
     conv = None
@@ -145,59 +145,22 @@ def musafir_chat(payload: ChatTurnRequest, ctx: OrgContext = Depends(get_org_con
     )
     return {
         "conversation_id": conv.id,
-        "message": {
-            "id": reply.id, "role": reply.role, "language": reply.language,
-            "content": reply.content, "tool_calls_log": reply.tool_calls_log or [],
-            "citations": reply.citations or [], "pending_approval_id": reply.pending_approval_id,
-            "provider_used": reply.provider_used, "created_at": reply.created_at,
-        },
+        "message": _serialize_message(reply),
+        "speech_sentences": split_speech_sentences(reply.content),
     }
 
 
 @router.post("/tts")
 def synthesize_voice(payload: TTSRequest, ctx: OrgContext = Depends(get_org_context)):
-    """Stream natural baritone male neural TTS when configured, or return honest Web Speech profile fallback."""
-    if settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_VOICE_ID:
-        try:
-            r = httpx.post(
-                f"https://api.elevenlabs.io/v1/text-to-speech/{settings.ELEVENLABS_VOICE_ID}",
-                headers={"xi-api-key": settings.ELEVENLABS_API_KEY, "Accept": "audio/mpeg"},
-                json={
-                    "text": payload.text,
-                    "model_id": "eleven_multilingual_v2",
-                    "voice_settings": {"stability": 0.55, "similarity_boost": 0.78, "style": 0.15},
-                },
-                timeout=25.0,
-            )
-            if r.status_code == 200:
-                return Response(content=r.content, media_type="audio/mpeg")
-        except Exception:
-            pass
-
-    if settings.OPENAI_API_KEY:
-        try:
-            r = httpx.post(
-                "https://api.openai.com/v1/audio/speech",
-                headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-                json={
-                    "model": settings.OPENAI_TTS_MODEL,
-                    "voice": settings.OPENAI_TTS_VOICE,
-                    "input": payload.text,
-                    "response_format": "mp3",
-                },
-                timeout=25.0,
-            )
-            if r.status_code == 200:
-                return Response(content=r.content, media_type="audio/mpeg")
-        except Exception:
-            pass
-
-    bcp47 = {"en": "en-IN", "hi": "hi-IN", "gu": "gu-IN"}[payload.language]
+    """Synthesizes natural male baritone neural audio when configured, or returns honest Web Speech profile fallback."""
+    res = synthesize_speech(payload.text, language=payload.language)  # type: ignore[arg-type]
+    if res.audio_bytes:
+        return Response(content=res.audio_bytes, media_type=res.content_type)
     return {
         "mode": "web_speech_fallback",
         "neural_tts_connected": False,
-        "voice_profile": {"lang": bcp47, "pitch": 0.86, "rate": 0.95},
-        "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; using calibrated browser male baritone voice fallback.",
+        "voice_profile": res.fallback_profile,
+        "note": res.note,
     }
 
 
@@ -226,3 +189,122 @@ async def transcribe_voice(file: UploadFile = File(...), ctx: OrgContext = Depen
         raise
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"STT request error: {type(exc).__name__}")
+
+
+@router.websocket("/ws")
+async def musafir_realtime_ws(websocket: WebSocket):
+    """
+    Authenticated full-duplex WebSocket pipeline for real-time MUSAFIR turns:
+    1) Client authenticates via {"type":"auth","token":"...","org_id":"..."}
+    2) Client sends {"type":"turn",...} or {"type":"interrupt"}
+    3) Server emits state updates, turn_result, and sentence-level speech_chunk events,
+       supporting immediate cancellation on barge-in.
+    """
+    await websocket.accept()
+    ctx: Optional[OrgContext] = None
+    active_task: Optional[asyncio.Task] = None
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            msg = json.loads(raw)
+            msg_type = msg.get("type")
+
+            if msg_type == "auth":
+                token = (msg.get("token") or "").strip()
+                org_id = msg.get("org_id")
+                db = SessionLocal()
+                try:
+                    ctx = resolve_org_context_from_token(db, token, org_id)
+                except HTTPException as exc:
+                    await websocket.send_json({"type": "error", "detail": exc.detail})
+                    await websocket.close(code=4401)
+                    return
+                finally:
+                    db.close()
+                await websocket.send_json({"type": "ready", "status": get_voice_status()})
+                continue
+
+            if not ctx:
+                await websocket.send_json({"type": "error", "detail": "Authenticate first with {type: 'auth', token}."})
+                await websocket.close(code=4401)
+                return
+
+            if msg_type == "interrupt":
+                if active_task and not active_task.done():
+                    active_task.cancel()
+                await websocket.send_json({"type": "state", "state": "interrupted"})
+                continue
+
+            if msg_type == "turn":
+                if active_task and not active_task.done():
+                    active_task.cancel()
+
+                async def _process_turn(turn_payload: dict):
+                    db = SessionLocal()
+                    try:
+                        await websocket.send_json({"type": "state", "state": "processing"})
+                        conv_id = turn_payload.get("conversation_id")
+                        pref_lang = turn_payload.get("preferred_language", "en")
+                        if pref_lang not in {"en", "hi", "gu"}:
+                            pref_lang = "en"
+                        text_in = (turn_payload.get("message") or "").strip()
+                        if not text_in:
+                            return
+
+                        conv = None
+                        if conv_id:
+                            conv = db.query(MusafirConversation).filter(
+                                MusafirConversation.id == conv_id,
+                                MusafirConversation.organisation_id == ctx.organisation.id,
+                                MusafirConversation.user_id == ctx.user.id,
+                            ).first()
+                        if not conv:
+                            conv = MusafirConversation(
+                                organisation_id=ctx.organisation.id,
+                                user_id=ctx.user.id,
+                                preferred_language=pref_lang,
+                                context_transaction_id=turn_payload.get("context_transaction_id"),
+                            )
+                            db.add(conv)
+                            db.flush()
+
+                        reply = run_musafir_turn(
+                            db=db,
+                            ctx=ctx,
+                            conv=conv,
+                            user_text=text_in,
+                            input_mode=turn_payload.get("input_mode", "voice"),
+                            requested_lang=pref_lang,
+                        )
+
+                        await websocket.send_json({
+                            "type": "turn_result",
+                            "conversation_id": conv.id,
+                            "message": _serialize_message(reply),
+                        })
+
+                        if turn_payload.get("speak", True):
+                            sentences = split_speech_sentences(reply.content)
+                            total = len(sentences)
+                            for idx, sentence in enumerate(sentences):
+                                synth = await asyncio.to_thread(synthesize_speech, sentence, reply.language)  # type: ignore[arg-type]
+                                await websocket.send_json({
+                                    "type": "speech_chunk",
+                                    "index": idx,
+                                    "total": total,
+                                    "text": sentence,
+                                    "provider": synth.provider,
+                                    "audio_b64": base64.b64encode(synth.audio_bytes).decode("ascii") if synth.audio_bytes else None,
+                                    "content_type": synth.content_type,
+                                    "voice_profile": synth.fallback_profile,
+                                })
+                    except asyncio.CancelledError:
+                        return
+                    finally:
+                        db.close()
+
+                active_task = asyncio.create_task(_process_turn(msg))
+    except WebSocketDisconnect:
+        if active_task and not active_task.done():
+            active_task.cancel()

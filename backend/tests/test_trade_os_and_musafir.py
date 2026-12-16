@@ -23,7 +23,7 @@ def _register_org(client, email: str, org_name: str):
 
 
 def test_end_to_end_trade_os_and_musafir_and_isolation(client):
-    _, org_a, hdr_a = _register_org(client, "ops_a@gujceramics.in", "Gujarat Ceramics Exports Pvt Ltd")
+    tok_a, org_a, hdr_a = _register_org(client, "ops_a@gujceramics.in", "Gujarat Ceramics Exports Pvt Ltd")
     _, org_b, hdr_b = _register_org(client, "ops_b@othertrade.in", "Other Trade House Ltd")
 
     # 1. GLOBAL TRADE & HS INTELLIGENCE -> OPPORTUNITY -> TRANSACTION
@@ -293,7 +293,50 @@ def test_end_to_end_trade_os_and_musafir_and_isolation(client):
     st = client.get("/api/v1/musafir/status", headers=hdr_a)
     assert st.status_code == 200
     assert st.json()["avatar_asset"] == "/assets/musafir-avatar.jpg"
+    assert st.json()["rig_mode"] == "photoreal_landmark_canvas"
+    assert st.json()["streaming_transport"] == "websocket_sentence_pipeline"
     assert set(st.json()["supported_languages"]) == {"en", "hi", "gu"}
+
+    # Executive daily briefing & trade concept understanding
+    brief = client.post(
+        "/api/v1/musafir/chat",
+        headers=hdr_a,
+        json={"message": "Hello MUSAFIR, how is my business doing today?", "preferred_language": "en"},
+    )
+    assert brief.status_code == 200, brief.text
+    assert any(tc["tool"] == "get_business_overview" for tc in brief.json()["message"]["tool_calls_log"])
+    assert len(brief.json()["speech_sentences"]) >= 1
+
+    fob = client.post(
+        "/api/v1/musafir/chat",
+        headers=hdr_a,
+        json={"message": "Explain FOB vs CIF in simple terms", "preferred_language": "en"},
+    )
+    assert fob.status_code == 200
+    assert "FOB" in fob.json()["message"]["content"] and "CIF" in fob.json()["message"]["content"]
+
+    # Realtime WebSocket turn + sentence chunking + barge-in interrupt + invalid auth guard
+    with client.websocket_connect("/api/v1/musafir/ws") as ws:
+        ws.send_json({"type": "auth", "token": tok_a, "org_id": org_a})
+        ready = ws.receive_json()
+        assert ready["type"] == "ready"
+        ws.send_json({"type": "turn", "message": "Show overdue export invoices", "preferred_language": "en", "speak": True})
+        seen_types = []
+        for _ in range(6):
+            ev = ws.receive_json()
+            seen_types.append(ev["type"])
+            if ev["type"] == "speech_chunk" and ev["index"] == ev["total"] - 1:
+                break
+        assert "turn_result" in seen_types
+        assert "speech_chunk" in seen_types
+        ws.send_json({"type": "interrupt"})
+        intr = ws.receive_json()
+        assert intr == {"type": "state", "state": "interrupted"}
+
+    with client.websocket_connect("/api/v1/musafir/ws") as bad_ws:
+        bad_ws.send_json({"type": "auth", "token": "invalid.jwt.token", "org_id": org_a})
+        err_ev = bad_ws.receive_json()
+        assert err_ev["type"] == "error"
 
     # Query overdue invoices in English
     chat1 = client.post(

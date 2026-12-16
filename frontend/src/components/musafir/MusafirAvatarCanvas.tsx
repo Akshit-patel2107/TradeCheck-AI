@@ -1,0 +1,351 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import type { AvatarState, VisemeFrame } from "@/lib/musafirVoiceRig";
+
+interface MusafirAvatarCanvasProps {
+  state: AvatarState;
+  getViseme: () => VisemeFrame;
+  className?: string;
+}
+
+// Calibrated pixel landmarks on the official 736x736 MUSAFIR reference portrait
+const TEX_SIZE = 736;
+const NECK_PIVOT_X = 368;
+const NECK_PIVOT_Y = 536;
+const COLLAR_SPLIT_Y = 544;
+
+const LEFT_EYE = { x: 294, y: 271, rx: 31, ry: 13 };
+const RIGHT_EYE = { x: 442, y: 271, rx: 31, ry: 13 };
+const MOUTH = { cx: 368, cy: 402, width: 108, jawWidth: 162, jawBottom: 500 };
+
+export function MusafirAvatarCanvas({ state, getViseme, className = "" }: MusafirAvatarCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const headLayerRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef<AvatarState>(state);
+  const getVisemeRef = useRef(getViseme);
+  const [imageReady, setImageReady] = useState(false);
+
+  stateRef.current = state;
+  getVisemeRef.current = getViseme;
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = "/assets/musafir-avatar.jpg";
+    img.onload = () => {
+      imgRef.current = img;
+      // Prepare offscreen head texture so torso (suit/collar/tie) and animated head rig cleanly without seams
+      const off = document.createElement("canvas");
+      off.width = TEX_SIZE;
+      off.height = TEX_SIZE;
+      const octx = off.getContext("2d");
+      if (octx) {
+        octx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+        headLayerRef.current = off;
+      }
+      setImageReady(true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!imageReady) return;
+    let rafId = 0;
+
+    // Smooth kinematic state variables (zero React re-renders inside 60fps loop)
+    let curNod = 0;
+    let curTilt = 0;
+    let curBreath = 0;
+    let curBrowLift = 0;
+    let curGazeX = 0;
+    let curGazeY = 0;
+
+    let nextBlinkAt = performance.now() + 2600;
+    let blinkProgress = -1; // -1 = inactive, 0..1 = active blink cycle
+
+    const drawEyelid = (
+      ctx: CanvasRenderingContext2D,
+      ex: number,
+      ey: number,
+      rx: number,
+      ry: number,
+      closeRatio: number,
+      browOffset: number
+    ) => {
+      if (closeRatio <= 0.01) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, rx + 3, ry + 5, 0, 0, Math.PI * 2);
+      ctx.clip();
+
+      const lidHeight = (ry * 2 + 8) * closeRatio;
+      const lidTop = ey - ry - 4 + browOffset * 0.25;
+      const grad = ctx.createLinearGradient(ex, lidTop, ex, lidTop + lidHeight);
+      grad.addColorStop(0, "#d8a07c");
+      grad.addColorStop(0.78, "#bf825f");
+      grad.addColorStop(1, "#7b4c36");
+      ctx.fillStyle = grad;
+      ctx.fillRect(ex - rx - 5, lidTop, rx * 2 + 10, lidHeight);
+
+      // Crisp natural upper eyelash edge moving down during blink
+      ctx.strokeStyle = "rgba(44, 24, 15, 0.72)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ex - rx + 2, lidTop + lidHeight - 1);
+      ctx.quadraticCurveTo(ex, lidTop + lidHeight + 3.5 * closeRatio, ex + rx - 2, lidTop + lidHeight - 1);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawLipRig = (
+      ctx: CanvasRenderingContext2D,
+      src: CanvasImageSource,
+      v: VisemeFrame,
+      browOffset: number
+    ) => {
+      const jawDrop = Math.max(0, Math.min(20, v.aperture * 19));
+      const scaleX = 1 + v.spread * 0.075 - v.round * 0.085;
+      const smileLift = v.smile * 2.2;
+
+      // Subtle eyebrow elevation from expression/listening/speaking emphasis
+      if (Math.abs(browOffset) > 0.25) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(LEFT_EYE.x + 2, 234, 48, 17, -0.05, 0, Math.PI * 2);
+        ctx.ellipse(RIGHT_EYE.x - 2, 234, 48, 17, 0.05, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(src, 0, -browOffset, TEX_SIZE, TEX_SIZE);
+        ctx.restore();
+      }
+
+      if (jawDrop < 0.6 && Math.abs(v.spread - 0.08) < 0.06 && smileLift < 0.4) {
+        return; // Flush relaxed reference lips when silent
+      }
+
+      // 1. Soft anatomical mouth interior shadow + upper teeth edge revealed as jaw lowers
+      ctx.save();
+      const openHalfW = Math.max(18, (MOUTH.width * 0.48) * scaleX - v.round * 10);
+      const upperLipBaseY = MOUTH.cy - jawDrop * 0.14 - smileLift * 0.4;
+      const lowerLipTopY = MOUTH.cy + jawDrop * 0.86;
+
+      // Fill slightly feathered skin shadow behind parted cavity
+      ctx.beginPath();
+      ctx.moveTo(MOUTH.cx - openHalfW, MOUTH.cy + 1);
+      ctx.quadraticCurveTo(MOUTH.cx, upperLipBaseY - 1, MOUTH.cx + openHalfW, MOUTH.cy + 1);
+      ctx.quadraticCurveTo(MOUTH.cx, lowerLipTopY + 5, MOUTH.cx - openHalfW, MOUTH.cy + 1);
+      ctx.closePath();
+
+      const cavityGrad = ctx.createLinearGradient(MOUTH.cx, upperLipBaseY, MOUTH.cx, lowerLipTopY + 4);
+      cavityGrad.addColorStop(0, "#1c0807");
+      cavityGrad.addColorStop(0.65, "#3b1412");
+      cavityGrad.addColorStop(1, "#5c2520");
+      ctx.fillStyle = cavityGrad;
+      ctx.fill();
+
+      // Upper teeth visible proportionally when mouth opens naturally
+      if (jawDrop > 3.2) {
+        ctx.save();
+        ctx.clip();
+        const teethH = Math.min(7.5, (jawDrop - 2.5) * 0.48);
+        const teethGrad = ctx.createLinearGradient(MOUTH.cx, upperLipBaseY, MOUTH.cx, upperLipBaseY + teethH);
+        teethGrad.addColorStop(0, "rgba(232, 226, 218, 0.86)");
+        teethGrad.addColorStop(1, "rgba(246, 243, 238, 0.94)");
+        ctx.fillStyle = teethGrad;
+        ctx.fillRect(MOUTH.cx - openHalfW * 0.72, upperLipBaseY - 1, openHalfW * 1.44, teethH);
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 2. Lower lip + chin/beard follow jawDrop downwards with soft feathered blend onto face
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(
+        MOUTH.cx,
+        MOUTH.cy + 46 + jawDrop * 0.45,
+        MOUTH.jawWidth * 0.56,
+        54 + jawDrop * 0.35,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.clip();
+      // Translate & slightly scale horizontally for O/U vs E/I articulation
+      ctx.translate(MOUTH.cx, MOUTH.cy + jawDrop);
+      ctx.scale(scaleX, 1);
+      ctx.translate(-MOUTH.cx, -MOUTH.cy);
+      ctx.drawImage(src, 0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.restore();
+
+      // 3. Re-blend upper lip contour cleanly on top of cavity edge
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(MOUTH.cx, upperLipBaseY - 4, openHalfW + 14, 14, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(MOUTH.cx, -jawDrop * 0.14);
+      ctx.scale(scaleX, 1);
+      ctx.translate(-MOUTH.cx, 0);
+      ctx.drawImage(src, 0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.restore();
+    };
+
+    const renderFrame = (now: number) => {
+      const canvas = canvasRef.current;
+      const headTex = headLayerRef.current;
+      const img = imgRef.current;
+      if (!canvas || !headTex || !img) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const curState = stateRef.current;
+      const v = getVisemeRef.current();
+      const t = now * 0.001;
+
+      // Update natural blinking timeline
+      if (blinkProgress < 0 && now >= nextBlinkAt) {
+        blinkProgress = 0;
+      }
+      let blinkClose = 0;
+      if (blinkProgress >= 0) {
+        blinkProgress += 0.16; // ~135ms natural crisp blink
+        if (blinkProgress >= 1) {
+          blinkProgress = -1;
+          nextBlinkAt = now + 2800 + ((Math.sin(t * 17.3) * 0.5 + 0.5) * 3200);
+        } else {
+          blinkClose = Math.sin(blinkProgress * Math.PI);
+        }
+      }
+
+      // Conversational posture targets derived strictly from dialogue state + audio energy
+      let targetBreath = Math.sin(t * 1.45) * 1.3;
+      let targetNod = 0;
+      let targetTilt = 0;
+      let targetBrow = 0;
+      let targetGx = 0;
+      let targetGy = 0;
+
+      if (curState === "idle") {
+        targetNod = Math.sin(t * 0.9) * 1.1;
+        targetTilt = Math.sin(t * 0.55) * 0.008;
+        targetBrow = Math.sin(t * 0.7) * 0.6;
+      } else if (curState === "listening") {
+        targetNod = 2.6 + Math.sin(t * 1.8) * 1.2;
+        targetTilt = -0.022;
+        targetBrow = 2.4;
+      } else if (curState === "processing") {
+        targetNod = -1.6;
+        targetTilt = 0.016;
+        targetBrow = -1.2;
+        targetGx = Math.sin(t * 2.1) * 1.8;
+        targetGy = -1.8;
+      } else if (curState === "speaking") {
+        const cadence = v.energy;
+        targetNod = cadence * 4.5 * Math.sin(t * 3.4) + cadence * 1.4;
+        targetTilt = (Math.sin(t * 1.2) * 0.018) * (0.45 + cadence * 0.85);
+        targetBrow = cadence * 3.2;
+      } else if (curState === "interrupted") {
+        targetNod = -2.2;
+        targetTilt = 0.004;
+        targetBrow = 3.1;
+      } else if (curState === "error") {
+        targetNod = 1.5;
+        targetTilt = -0.014;
+        targetBrow = -1.5;
+      }
+
+      curBreath += (targetBreath - curBreath) * 0.08;
+      curNod += (targetNod - curNod) * 0.11;
+      curTilt += (targetTilt - curTilt) * 0.08;
+      curBrowLift += (targetBrow - curBrowLift) * 0.1;
+      curGazeX += (targetGx - curGazeX) * 0.1;
+      curGazeY += (targetGy - curGazeY) * 0.1;
+
+      ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+
+      // 1. Anchored suit / collar / tie torso (subtle breathing only)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, COLLAR_SPLIT_Y - 12, TEX_SIZE, TEX_SIZE - (COLLAR_SPLIT_Y - 12));
+      ctx.clip();
+      ctx.drawImage(img, 0, curBreath * 0.65, TEX_SIZE, TEX_SIZE);
+      ctx.restore();
+
+      // 2. Articulated Head & Neck rotating around neck pivot
+      ctx.save();
+      ctx.beginPath();
+      // Feather-safe curved clip keeping neck seated behind collar
+      ctx.moveTo(0, 0);
+      ctx.lineTo(TEX_SIZE, 0);
+      ctx.lineTo(TEX_SIZE, COLLAR_SPLIT_Y + 6);
+      ctx.quadraticCurveTo(NECK_PIVOT_X, COLLAR_SPLIT_Y + 28, 0, COLLAR_SPLIT_Y + 6);
+      ctx.closePath();
+      ctx.clip();
+
+      ctx.translate(NECK_PIVOT_X, NECK_PIVOT_Y + curNod + curBreath * 0.45);
+      ctx.rotate(curTilt);
+      ctx.translate(-NECK_PIVOT_X, -NECK_PIVOT_Y);
+
+      ctx.drawImage(headTex, 0, 0, TEX_SIZE, TEX_SIZE);
+
+      // Subtle gaze pupil micro-shift during listening/thinking (subtle overlay inside iris bounds)
+      if (Math.abs(curGazeX) > 0.3 || Math.abs(curGazeY) > 0.3) {
+        [LEFT_EYE, RIGHT_EYE].forEach((eye) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(eye.x, eye.y, 13, 12, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(
+            headTex,
+            eye.x - 14,
+            eye.y - 13,
+            28,
+            26,
+            eye.x - 14 + curGazeX,
+            eye.y - 13 + curGazeY,
+            28,
+            26
+          );
+          ctx.restore();
+        });
+      }
+
+      // Real-time lip-sync & eyebrow rig
+      drawLipRig(ctx, headTex, v, curBrowLift);
+
+      // Natural blinking eyelids matched to exact skin tone
+      drawEyelid(ctx, LEFT_EYE.x, LEFT_EYE.y, LEFT_EYE.rx, LEFT_EYE.ry, blinkClose, curBrowLift);
+      drawEyelid(ctx, RIGHT_EYE.x, RIGHT_EYE.y, RIGHT_EYE.rx, RIGHT_EYE.ry, blinkClose, curBrowLift);
+
+      ctx.restore();
+
+      rafId = requestAnimationFrame(renderFrame);
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [imageReady]);
+
+  return (
+    <div className={`relative overflow-hidden bg-black ${className}`}>
+      <canvas
+        ref={canvasRef}
+        width={TEX_SIZE}
+        height={TEX_SIZE}
+        aria-label="MUSAFIR AI Interactive Conversational Portrait"
+        className="h-full w-full object-cover"
+      />
+      {!imageReady && (
+        <img
+          src="/assets/musafir-avatar.jpg"
+          alt="MUSAFIR AI"
+          className="absolute inset-0 h-full w-full object-cover object-top"
+        />
+      )}
+    </div>
+  );
+}

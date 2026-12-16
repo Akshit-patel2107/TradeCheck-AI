@@ -1,0 +1,219 @@
+{
+  "status": {
+    "assistant": "MUSAFIR AI",
+    "avatar_asset": "/assets/musafir-avatar.jpg",
+    "rig_mode": "photoreal_landmark_canvas",
+    "supported_languages": [
+      "en",
+      "hi",
+      "gu"
+    ],
+    "llm_provider": "deterministic_tools",
+    "tts_provider": "browser_web_speech_fallback",
+    "stt_provider": "browser_speech_recognition_fallback",
+    "neural_voice_configured": false,
+    "streaming_transport": "websocket_sentence_pipeline",
+    "voice_persona": {
+      "name": "MUSAFIR AI",
+      "tone": "warm_mature_male_baritone",
+      "speaking_style": "calm_analytical_clear"
+    },
+    "providers": {
+      "elevenlabs_configured": false,
+      "openai_configured": false,
+      "gemini_configured": false,
+      "optional_video_avatar_configured": false
+    }
+  },
+  "central_voice_config": {
+    "name": "MUSAFIR AI",
+    "tone": "warm_mature_male_baritone",
+    "speaking_style": "calm_analytical_clear"
+  },
+  "scenarios": [
+    {
+      "scenario": "01_english_conversation",
+      "language": "en",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "en-IN",
+        "pitch": 0.86,
+        "rate": 0.96,
+        "preferred_names": [
+          "Rishi",
+          "Prabhat",
+          "Ravi",
+          "Daniel",
+          "David",
+          "Google UK English Male"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "02_hindi_conversation",
+      "language": "hi",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "hi-IN",
+        "pitch": 0.86,
+        "rate": 0.94,
+        "preferred_names": [
+          "Madhur",
+          "Prabhat",
+          "Hemant",
+          "Google हिन्दी"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "03_gujarati_conversation",
+      "language": "gu",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "gu-IN",
+        "pitch": 0.88,
+        "rate": 0.94,
+        "preferred_names": [
+          "Niranjan",
+          "Google ગુજરાતી"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "04_hinglish_mixed",
+      "language": "hi",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "hi-IN",
+        "pitch": 0.86,
+        "rate": 0.94,
+        "preferred_names": [
+          "Madhur",
+          "Prabhat",
+          "Hemant",
+          "Google हिन्दी"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "05_business_explanation",
+      "language": "en",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "en-IN",
+        "pitch": 0.86,
+        "rate": 0.96,
+        "preferred_names": [
+          "Rishi",
+          "Prabhat",
+          "Ravi",
+          "Daniel",
+          "David",
+          "Google UK English Male"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "06_international_trade",
+      "language": "en",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "en-IN",
+        "pitch": 0.86,
+        "rate": 0.96,
+        "preferred_names": [
+          "Rishi",
+          "Prabhat",
+          "Ravi",
+          "Daniel",
+          "David",
+          "Google UK English Male"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "07_financial_explanation",
+      "language": "en",
+      "sentence_chunks": 1,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "en-IN",
+        "pitch": 0.86,
+        "rate": 0.96,
+        "preferred_names": [
+          "Rishi",
+          "Prabhat",
+          "Ravi",
+          "Daniel",
+          "David",
+          "Google UK English Male"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    },
+    {
+      "scenario": "08_long_conversational",
+      "language": "en",
+      "sentence_chunks": 2,
+      "provider_used": "web_speech_fallback",
+      "audio_generated": false,
+      "audio_bytes": 0,
+      "sample_file": null,
+      "latency_ms": 0,
+      "fallback_profile": {
+        "lang": "en-IN",
+        "pitch": 0.86,
+        "rate": 0.96,
+        "preferred_names": [
+          "Rishi",
+          "Prabhat",
+          "Ravi",
+          "Daniel",
+          "David",
+          "Google UK English Male"
+        ]
+      },
+      "note": "ELEVENLABS_API_KEY or OPENAI_API_KEY is not configured; returning calibrated baritone Web Speech profile for synchronized browser synthesis and phoneme-boundary lip-sync."
+    }
+  ]
+}
