@@ -140,6 +140,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (pathname === "/app/musafir") {
+    return <div className="min-h-[100dvh] w-full">{children}</div>;
+  }
+
   return (
     <div className="min-h-screen bg-[#F5F7F8] flex text-[#233244]">
       {/* Mobile Sidebar Backdrop */}

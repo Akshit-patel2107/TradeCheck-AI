@@ -40,11 +40,12 @@ def main():
     status = get_voice_status()
     results = []
     for key, lang, text in SCENARIOS:
-        chunks = split_speech_sentences(text)
+        chunks = split_speech_sentences(text, language=lang)
         synth = synthesize_speech(text, language=lang)
         sample_path = None
         if synth.audio_bytes:
-            p = out_dir / f"{key}.mp3"
+            ext = ".wav" if "wav" in synth.content_type else ".mp3"
+            p = out_dir / f"{key}{ext}"
             p.write_bytes(synth.audio_bytes)
             sample_path = str(p)
         results.append(
@@ -53,12 +54,13 @@ def main():
                 "language": lang,
                 "sentence_chunks": len(chunks),
                 "provider_used": synth.provider,
+                "content_type": synth.content_type,
                 "audio_generated": bool(synth.audio_bytes),
                 "audio_bytes": len(synth.audio_bytes) if synth.audio_bytes else 0,
                 "sample_file": sample_path,
                 "latency_ms": synth.latency_ms,
-                "fallback_profile": synth.fallback_profile,
-                "note": synth.note,
+                "voice_unavailable": synth.voice_unavailable,
+                "user_notice": synth.user_notice,
             }
         )
 

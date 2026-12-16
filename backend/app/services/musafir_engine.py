@@ -266,7 +266,7 @@ def _prepare_reminder_approval(db: Session, ctx: OrgContext, query: str) -> Opti
         .filter(Counterparty.organisation_id == ctx.organisation.id, Counterparty.name.ilike(target.buyer_name))
         .first()
     )
-    recipient = cp.contact_email if cp and cp.contact_email else "buyer-finance@pending-recipient"
+    recipient = cp.contact_email if cp and cp.contact_email else "unassigned-email"
     subject = f"Payment Reminder: Invoice {target.invoice_number} ({target.currency} {rem:,.2f})"
     body = (
         f"Dear {target.buyer_name} Accounts Team,\n\n"
@@ -396,6 +396,13 @@ def _try_llm_response(
 
 
 def _trade_concept_explanation(query_low: str, lang: str) -> Optional[str]:
+    if any(k in query_low for k in ["calculate", "profit formula", "actual profit", "net profit", "real profit"]) and any(k in query_low for k in ["exporter", "export", "shipment", "how"]):
+        return _localize_summary(
+            lang,
+            "To work out your true profit on an export shipment, start with the actual rupees credited to your bank at the real conversion rate—not just the invoice estimate. Then deduct every direct cost: factory purchase, packaging, inland transport, customs brokerage, port handling, freight, insurance, bank charges, and any demurrage. Whatever remains is your genuine net margin.",
+            "किसी एक्सपोर्ट शिपमेंट का असली मुनाफा निकालने के लिए पहले अपने बैंक में आए वास्तविक रुपये देखें—सिर्फ कागजी रेट नहीं। उसमें से फैक्ट्री खरीद, पैकिंग, लोकल ट्रांसपोर्ट, CHA, पोर्ट चार्ज, समुद्री भाड़ा, बीमा, बैंक चार्ज और अगर कोई डिमरेज लगा हो तो वह सब घटा दें। जो बचता है, वही आपका असली नेट मुनाफा है।",
+            "નિકાસ શિપમેન્ટનો સાચો નફો કાઢવા માટે પહેલા બેંકમાં ખરેખર કેટલા રૂપિયા આવ્યા તે વાસ્તવિક FX રેટ મુજબ ગણો. તેમાંથી માલની ખરીદી, પેકિંગ, લોકલ ટ્રાન્સપોર્ટ, CHA, પોર્ટ ચાર્જ, ફ્રેઇટ, ઇન્સ્યોરન્સ, બેંક ચાર્જ અને ડેમરેજ બાદ કરો — જે બચે તે તમારો સાચો નેટ નફો છે.",
+        )
     if any(k in query_low for k in ["fob", "cif", "ddp", "incoterm"]):
         return _localize_summary(
             lang,
@@ -524,6 +531,54 @@ def run_musafir_turn(
 
     llm_answer, provider_used = _try_llm_response(query=user_text, lang=lang, history=history, tool_context=tool_context)
 
+    if any(k in low for k in ["simpler", "simple language", "simply", "aasan", "saral", "sadi bhasha"]):
+        prev_asst = next((m["content"] for m in reversed(history[:-1]) if m["role"] == "assistant"), "")
+        if "profit" in prev_asst.lower() or "cost" in prev_asst.lower() or "margin" in prev_asst.lower():
+            simple_ans = _localize_summary(
+                lang,
+                "Put simply: subtract every rupee you spent getting the goods from your factory to the buyer's port—transport, customs, freight, and bank fees—from the actual rupees the buyer paid into your bank. What's left over is your real profit.",
+                "सीधे शब्दों में कहें तो, बायर से बैंक में आए कुल पैसों में से फैक्ट्री से लेकर शिपमेंट और बैंक तक के सारे असली खर्च घटा दीजिए। जो बचेगा, वही आपका शुद्ध मुनाफा है।",
+                "સરળ શબ્દોમાં કહીએ તો, બાયરે બેંકમાં મોકલેલા કુલ રૂપિયામાંથી ફેક્ટરીથી શિપમેન્ટ અને બેંક સુધીનો બધો ખર્ચ બાદ કરો — જે બચે તે તમારો સાચો નફો.",
+            )
+        elif "overdue" in prev_asst.lower() or "invoice" in prev_asst.lower():
+            simple_ans = _localize_summary(
+                lang,
+                "In short, you're still waiting on money past its due date. Want me to draft a polite follow-up note so your buyer releases the payment?",
+                "आसान शब्दों में, कुछ इनवॉइस की तारीख निकल चुकी है और पैसा आना बाकी है। क्या मैं बायर को याद दिलाने के लिए एक मैसेज तैयार करूँ?",
+                "સરળ ભાષામાં, અમુક ઇન્વૉઇસની તારીખ વીતી ગઈ છે અને પૈસા બાકી છે. શું હું બાયરને રિમાઇન્ડર ડ્રાફ્ટ કરું?",
+            )
+        elif "fob" in prev_asst.lower() or "cif" in prev_asst.lower():
+            simple_ans = _localize_summary(
+                lang,
+                "In plain terms: with FOB your responsibility ends at the Indian port; with CIF you arrange and pay the ocean shipping and insurance all the way to their port too.",
+                "आसान भाषा में, FOB में आपकी जिम्मेदारी भारत के पोर्ट तक रहती है, जबकि CIF में आपको विदेशी पोर्ट तक शिपिंग और बीमा भी शामिल करना होता है।",
+                "સરળ શબ્દોમાં, FOB માં તમારી જવાબદારી ભારતના પોર્ટ સુધીની હોય છે, જ્યારે CIF માં સામેના પોર્ટ સુધીનું ભાડું અને વીમો પણ તમારે ગોઠવવો પડે છે.",
+            )
+        else:
+            simple_ans = _localize_summary(
+                lang,
+                "In short, check that your invoice, packing list, and shipping bill tell the exact same story before bank or customs submission, and follow up early on overdue bills or delayed containers.",
+                "आसान शब्दों में, बैंक या कस्टम में जमा करने से पहले इनवॉइस, पैकिंग लिस्ट और शिपिंग बिल की हर संख्या मिला लें, और रुके हुए पेमेंट या देरी वाले शिपमेंट पर तुरंत एक्शन लें।",
+                "ટૂંકમાં કહીએ તો, ડોક્યુમેન્ટ્સ સબમિટ કરતા પહેલા ઇન્વૉઇસ, પેકિંગ લિસ્ટ અને શિપિંગ બિલની વિગતો મેચ કરી લો અને બાકી પેમેન્ટ કે મોડા શિપમેન્ટ પર સમયસર ધ્યાન આપો.",
+            )
+        if settings.AI_DEFAULT_PROVIDER == "deterministic" or not (settings.GEMINI_API_KEY or settings.OPENAI_API_KEY):
+            assistant_msg = MusafirMessage(
+                organisation_id=ctx.organisation.id,
+                conversation_id=conv.id,
+                role="assistant",
+                language=lang,
+                content=simple_ans,
+                input_mode="text",
+                tool_calls_log=[{"tool": "context_simplification", "status": "ok"}],
+                citations=[{"source": "Conversation Context", "detail": "Simplified explanation"}],
+                pending_approval_id=None,
+                provider_used="deterministic_tools",
+            )
+            db.add(assistant_msg)
+            db.commit()
+            db.refresh(assistant_msg)
+            return assistant_msg
+
     if not llm_answer:
         parts: List[str] = []
         if tool_context.get("approval_prepared"):
@@ -531,11 +586,13 @@ def run_musafir_turn(
             if "error" in prep:
                 parts.append(prep["error"])
             else:
+                has_email = prep["recipient"] != "unassigned-email"
+                to_phrase = f"addressed to {prep['recipient']}" if has_email else "for your buyer's accounts team (add their contact email in Buyers & Suppliers before sending)"
                 parts.append(_localize_summary(
                     lang,
-                    f"Prepared a payment reminder draft for Invoice {prep['invoice_number']} ({prep['buyer']}, Outstanding: {prep['outstanding']}) addressed to {prep['recipient']}. Confirm or reject below before external delivery.",
-                    f"Invoice {prep['invoice_number']} ({prep['buyer']}, बकाया: {prep['outstanding']}) के लिए {prep['recipient']} को भेजने हेतु payment reminder तैयार कर दिया है। भेजने से पहले नीचे Confirm या Reject करें।",
-                    f"Invoice {prep['invoice_number']} ({prep['buyer']}, બાકી રકમ: {prep['outstanding']}) માટે {prep['recipient']} ને મોકલવા payment reminder ડ્રાફ્ટ તૈયાર છે. મોકલતા પહેલા નીચે Confirm કે Reject કરો.",
+                    f"I've drafted a payment reminder for Invoice {prep['invoice_number']} ({prep['buyer']}, outstanding balance {prep['outstanding']}) {to_phrase}. Please review and confirm below before I send anything.",
+                    f"मैंने Invoice {prep['invoice_number']} ({prep['buyer']}, बकाया {prep['outstanding']}) के लिए payment reminder तैयार कर दिया है। भेजने से पहले नीचे Confirm करें।",
+                    f"મેં Invoice {prep['invoice_number']} ({prep['buyer']}, બાકી રકમ {prep['outstanding']}) માટે payment reminder ડ્રાફ્ટ કર્યો છે. મોકલતા પહેલા નીચે Confirm કરો.",
                 ))
 
         if tool_context.get("task_created") and "task_id" in tool_context["task_created"]:
@@ -551,9 +608,9 @@ def run_musafir_turn(
             ov = tool_context["business_overview"]
             parts.append(_localize_summary(
                 lang,
-                f"Here is your live workspace briefing for {ctx.organisation.name}: {ov['transactions']} active trade transaction(s), {ov['total_shipments']} shipment(s) ({ov['delayed_shipments']} delayed), {ov['unpaid_invoices']} unpaid invoice(s) ({ov['overdue_invoices']} overdue), {ov['open_discrepancies']} open document discrepancies, and {ov['pending_approvals']} pending human approval(s).",
-                f"{ctx.organisation.name} का लाइव अपडेट: {ov['transactions']} ट्रेड ट्रांज़ैक्शन, {ov['total_shipments']} शिपमेंट ({ov['delayed_shipments']} देरी में), {ov['unpaid_invoices']} बकाया इनवॉइस ({ov['overdue_invoices']} ओवरड्यू), {ov['open_discrepancies']} दस्तावेज़ विसंगतियाँ, और {ov['pending_approvals']} लंबित अप्रूवल हैं।",
-                f"{ctx.organisation.name} માટે લાઇવ અપડેટ: {ov['transactions']} ટ્રેડ ટ્રાન્ઝેક્શન, {ov['total_shipments']} શિપમેન્ટ ({ov['delayed_shipments']} મોડા), {ov['unpaid_invoices']} બાકી ઇન્વૉઇસ ({ov['overdue_invoices']} ઓવરડ્યુ), અને {ov['pending_approvals']} મંજૂરી બાકી છે.",
+                f"Your business snapshot for {ctx.organisation.name}: you have {ov['transactions']} trade transaction(s), {ov['total_shipments']} shipment(s) with {ov['delayed_shipments']} delayed, and {ov['unpaid_invoices']} unpaid invoice(s) including {ov['overdue_invoices']} overdue. There are also {ov['open_discrepancies']} open document discrepancies and {ov['pending_approvals']} approval waiting on you.",
+                f"{ctx.organisation.name} का ताज़ा हाल: अभी {ov['transactions']} ट्रेड ट्रांज़ैक्शन, {ov['total_shipments']} शिपमेंट ({ov['delayed_shipments']} देरी में), और {ov['unpaid_invoices']} बकाया इनवॉइस ({ov['overdue_invoices']} ओवरड्यू) हैं। साथ ही {ov['open_discrepancies']} दस्तावेज़ विसंगतियाँ और {ov['pending_approvals']} अप्रूवल आपकी प्रतीक्षा में हैं।",
+                f"{ctx.organisation.name} નો તાજો અપડેટ: હાલ {ov['transactions']} ટ્રેડ ટ્રાન્ઝેક્શન, {ov['total_shipments']} શિપમેન્ટ ({ov['delayed_shipments']} મોડા), અને {ov['unpaid_invoices']} બાકી ઇન્વૉઇસ ({ov['overdue_invoices']} ઓવરડ્યુ) છે, સાથે {ov['pending_approvals']} મંજૂરી બાકી છે.",
             ))
 
         if "shipments" in tool_context and any(k in low for k in ["shipment", "delayed", "container", "eta", "tracking", "arrival"]):
@@ -605,12 +662,12 @@ def run_musafir_turn(
                 od_count = len(rd["overdue"])
                 parts.append(_localize_summary(
                     lang,
-                    f"Recorded invoices: {rd['total_invoices']}, Unpaid: {len(rd['unpaid'])}, Overdue: {od_count}."
-                    + (f" Highest outstanding buyer: {top['buyer']} ({top['outstanding']:,.2f})." if top else ""),
-                    f"कुल invoices: {rd['total_invoices']}, बकाया (Unpaid): {len(rd['unpaid'])}, Overdue: {od_count}।"
-                    + (f" सबसे अधिक बकाया buyer: {top['buyer']} ({top['outstanding']:,.2f})।" if top else ""),
-                    f"કુલ invoices: {rd['total_invoices']}, બાકી (Unpaid): {len(rd['unpaid'])}, Overdue: {od_count}."
-                    + (f" સૌથી વધુ બાકી buyer: {top['buyer']} ({top['outstanding']:,.2f})." if top else ""),
+                    f"You have {len(rd['unpaid'])} unpaid invoice(s) out of {rd['total_invoices']} recorded, with {od_count} past due."
+                    + (f" The largest open balance is with {top['buyer']} at {top['outstanding']:,.2f}." if top else ""),
+                    f"कुल {rd['total_invoices']} में से {len(rd['unpaid'])} इनवॉइस का पेमेंट बाकी है, जिनमें से {od_count} की तारीख निकल चुकी है।"
+                    + (f" सबसे ज्यादा {top['outstanding']:,.2f} {top['buyer']} पर बकाया है।" if top else ""),
+                    f"કુલ {rd['total_invoices']} માંથી {len(rd['unpaid'])} ઇન્વૉઇસ બાકી છે, જેમાં {od_count} ઓવરડ્યુ છે."
+                    + (f" સૌથી વધુ {top['outstanding']:,.2f} {top['buyer']} પાસેથી લેવાના બાકી છે." if top else ""),
                 ))
 
         if "documents_and_discrepancies" in tool_context and any(k in low for k in ["discrepancy", "document", "missing", "lc", "project", "completed", "activity", "check", "risk", "task", "packing"]):
@@ -642,22 +699,29 @@ def run_musafir_turn(
                 parts.append("No transaction found to calculate landed cost and profit.")
 
         concept_reply = _trade_concept_explanation(low, lang)
-        if concept_reply and not parts:
-            parts.append(concept_reply)
+        if concept_reply:
+            if not parts or any(k in low for k in ["exporter", "calculate", "fob", "cif", "ebrc", "ucp"]):
+                parts.insert(0, concept_reply)
 
         if not parts:
-            if any(k in low for k in ["tradecheck", "module", "feature", "can you do", "help"]):
+            if any(k in low for k in ["how are you", "hello", "hi musafir", "namaste", "hey musafir"]):
+                parts.append(_localize_summary(
+                    lang,
+                    "I'm doing well and ready whenever you are. Would you like to check on your shipments, overdue invoices, document discrepancies, or something else?",
+                    "मैं बिल्कुल ठीक हूँ और आपकी मदद के लिए तैयार हूँ। बताइए, आज शिपमेंट, बकाया इनवॉइस, या दस्तावेज़ जांचें?",
+                    "હું મજામાં છું અને તમારી મદદ માટે તૈયાર છું. બોલો, આજે શિપમેન્ટ, બાકી ઇન્વૉઇસ કે ડોક્યુમેન્ટ તપાસીએ?",
+                ))
+            elif any(k in low for k in ["tradecheck", "module", "feature", "can you do", "help"]):
                 parts.append(
-                    "TradeCheck AI connects Global Trade Intelligence, Buyer Verification, Document Verification & LC Compliance, "
-                    "Shipment Tracking, Export Receivables & Landed Profit, and Risk & Insurance Operations. "
-                    "Ask me how your business is doing, which shipments are delayed, which invoices are overdue, or ask me to prepare a payment reminder."
+                    "I can check your live shipments, overdue receivables, document discrepancies, profitability, tasks, and risk alerts, "
+                    "or draft payment reminders for your approval. Just ask naturally in English, Hindi, or Gujarati."
                 )
             else:
                 parts.append(_localize_summary(
                     lang,
-                    "External general-LLM credentials (GEMINI_API_KEY or OPENAI_API_KEY) are not configured in backend .env, so open-ended general topics cannot call a cloud LLM yet. Meanwhile, all TradeCheck workspace queries, trade concepts like FOB, CIF, UCP 600, eBRC, landed profit, and approval workflows work live.",
-                    "Backend .env में GEMINI_API_KEY या OPENAI_API_KEY अभी सेट नहीं है, इसलिए सामान्य open-world सवालों के लिए क्लाउड LLM सक्रिय नहीं है। TradeCheck के सभी शिपमेंट, इनवॉइस, विसंगतियाँ, नफ़ा और ट्रेड नियम लाइव काम कर रहे हैं।",
-                    "Backend .env માં GEMINI_API_KEY કે OPENAI_API_KEY સેટ નથી, એટલે સામાન્ય open-world પ્રશ્નો માટે ક્લાઉડ LLM ઉપલબ્ધ નથી. પરંતુ તમારા બધા TradeCheck શિપમેન્ટ, ઇન્વૉઇસ, ડોક્યુમેન્ટ અને ટ્રેડ નિયમો લાઇવ કામ કરે છે.",
+                    "I don't have a cloud general-knowledge model connected right now, so I can't browse open-ended topics outside TradeCheck. That said, I can give you live updates on your shipments, invoices, document checks, export profitability, or explain core trade concepts like Incoterms and Letters of Credit.",
+                    "अभी सामान्य विषयों के लिए क्लाउड नॉलेज मॉडल जुड़ा नहीं है, लेकिन मैं आपके लाइव शिपमेंट, बकाया पेमेंट, दस्तावेज़ की गलतियाँ, मुनाफा, और एफओबी, सीआईएफ या एलसी जैसे ट्रेड नियमों की पूरी जानकारी तुरंत दे सकता हूँ।",
+                    "હાલ સામાન્ય વિષયો માટે ક્લાઉડ નોલેજ મોડેલ જોડાયેલ નથી, પણ હું તમારા લાઇવ શિપમેન્ટ, બાકી પેમેન્ટ, ડોક્યુમેન્ટ ચેક, નફો અને એફઓબી કે એલસી જેવા ટ્રેડ નિયમોની તરત માહિતી આપી શકું છું.",
                 ))
 
         llm_answer = "\n\n".join(parts)

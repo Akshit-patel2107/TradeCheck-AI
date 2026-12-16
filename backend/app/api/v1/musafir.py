@@ -4,7 +4,7 @@ import json
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,13 @@ from app.core.database import SessionLocal, get_db
 from app.core.deps import OrgContext, get_org_context, resolve_org_context_from_token
 from app.models import MusafirConversation, MusafirMessage
 from app.services.musafir_engine import run_musafir_turn
-from app.services.voice_service import LangCode, get_voice_status, split_speech_sentences, synthesize_speech
+from app.services.voice_service import (
+    LangCode,
+    get_voice_status,
+    split_speech_sentences,
+    synthesize_speech,
+    transcribe_audio_bytes,
+)
 
 router = APIRouter(prefix="/musafir", tags=["MUSAFIR AI Companion"])
 settings = get_settings()
@@ -146,49 +152,37 @@ def musafir_chat(payload: ChatTurnRequest, ctx: OrgContext = Depends(get_org_con
     return {
         "conversation_id": conv.id,
         "message": _serialize_message(reply),
-        "speech_sentences": split_speech_sentences(reply.content),
+        "speech_sentences": split_speech_sentences(reply.content, language=reply.language),  # type: ignore[arg-type]
     }
 
 
 @router.post("/tts")
 def synthesize_voice(payload: TTSRequest, ctx: OrgContext = Depends(get_org_context)):
-    """Synthesizes natural male baritone neural audio when configured, or returns honest Web Speech profile fallback."""
+    """Synthesizes natural male baritone neural audio; never leaks technical diagnostics or uses robotic SAPI voices."""
     res = synthesize_speech(payload.text, language=payload.language)  # type: ignore[arg-type]
     if res.audio_bytes:
         return Response(content=res.audio_bytes, media_type=res.content_type)
     return {
-        "mode": "web_speech_fallback",
-        "neural_tts_connected": False,
-        "voice_profile": res.fallback_profile,
-        "note": res.note,
+        "voice_unavailable": True,
+        "provider": res.provider,
+        "user_message": res.user_notice or "I can still show you my answer here, while voice playback is temporarily unavailable.",
     }
 
 
 @router.post("/stt")
-async def transcribe_voice(file: UploadFile = File(...), ctx: OrgContext = Depends(get_org_context)):
-    """Transcribe speech via OpenAI Whisper when configured; otherwise report honest unconfigured adapter."""
-    if not settings.OPENAI_API_KEY:
-        return {
-            "transcribed": False,
-            "mode": "browser_speech_recognition_required",
-            "detail": "OPENAI_API_KEY is not configured for server Whisper transcription; use browser Web Speech recognition or typed input.",
-        }
+async def transcribe_voice(
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(default=None),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    """Transcribes microphone audio bytes cleanly via OpenAI Whisper or local faster-whisper."""
     audio_bytes = await file.read()
-    try:
-        r = httpx.post(
-            "https://api.openai.com/v1/audio/transcriptions",
-            headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-            data={"model": "whisper-1"},
-            files={"file": (file.filename or "audio.webm", audio_bytes, file.content_type or "audio/webm")},
-            timeout=25.0,
-        )
-        if r.status_code == 200:
-            return {"transcribed": True, "text": r.json().get("text", ""), "provider": "openai_whisper"}
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"STT upstream HTTP {r.status_code}")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"STT request error: {type(exc).__name__}")
+    return transcribe_audio_bytes(
+        audio_bytes=audio_bytes,
+        filename=file.filename or "speech.webm",
+        content_type=file.content_type or "audio/webm",
+        language=language,
+    )
 
 
 @router.websocket("/ws")
@@ -285,7 +279,7 @@ async def musafir_realtime_ws(websocket: WebSocket):
                         })
 
                         if turn_payload.get("speak", True):
-                            sentences = split_speech_sentences(reply.content)
+                            sentences = split_speech_sentences(reply.content, language=reply.language)  # type: ignore[arg-type]
                             total = len(sentences)
                             for idx, sentence in enumerate(sentences):
                                 synth = await asyncio.to_thread(synthesize_speech, sentence, reply.language)  # type: ignore[arg-type]
@@ -297,7 +291,8 @@ async def musafir_realtime_ws(websocket: WebSocket):
                                     "provider": synth.provider,
                                     "audio_b64": base64.b64encode(synth.audio_bytes).decode("ascii") if synth.audio_bytes else None,
                                     "content_type": synth.content_type,
-                                    "voice_profile": synth.fallback_profile,
+                                    "voice_unavailable": synth.voice_unavailable,
+                                    "user_notice": synth.user_notice,
                                 })
                     except asyncio.CancelledError:
                         return

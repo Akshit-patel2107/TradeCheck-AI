@@ -9,6 +9,7 @@ venv/
 *.db
 *.sqlite3
 backend/storage/
+backend/scripts/voice_samples/
 
 # Node / Next.js
 node_modules/

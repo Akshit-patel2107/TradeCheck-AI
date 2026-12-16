@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
+  Building2,
   CheckCircle2,
   Languages,
   Loader2,
@@ -17,39 +20,40 @@ import {
   Square,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from "lucide-react";
 import { MusafirAvatarCanvas } from "@/components/musafir/MusafirAvatarCanvas";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { AvatarState, LipSyncDriver } from "@/lib/musafirVoiceRig";
+import { AvatarState, LipSyncDriver, MicRecorderSession } from "@/lib/musafirVoiceRig";
 
 type LangCode = "en" | "hi" | "gu";
 
-const LANG_OPTIONS: { code: LangCode; label: string; bcp47: string }[] = [
-  { code: "en", label: "English", bcp47: "en-IN" },
-  { code: "hi", label: "हिन्दी", bcp47: "hi-IN" },
-  { code: "gu", label: "ગુજરાતી", bcp47: "gu-IN" },
+const LANG_OPTIONS: { code: LangCode; label: string }[] = [
+  { code: "en", label: "English" },
+  { code: "hi", label: "हिन्दी" },
+  { code: "gu", label: "ગુજરાતી" },
 ];
 
 const QUICK_PROMPTS: Record<LangCode, string[]> = {
   en: [
-    "Hello MUSAFIR, how is my business doing today?",
-    "Show overdue export invoices",
-    "Which shipments are currently delayed?",
-    "Prepare a payment reminder for my overdue invoice",
-    "Explain FOB vs CIF in simple terms",
+    "Where is my latest shipment?",
+    "Show me overdue invoices",
+    "Calculate the landed cost",
+    "Give me an update on my transactions",
   ],
   hi: [
-    "नमस्ते मुसाफिर, आज मेरा बिज़नेस कैसा चल रहा है?",
-    "मेरी बकाया निर्यात इनवॉइस दिखाएं",
-    "कौन से शिपमेंट delayed हैं?",
-    "FOB और CIF में क्या अंतर है?",
+    "मेरा ताज़ा शिपमेंट कहाँ पहुँचा?",
+    "बकाया इनवॉइस दिखाएं",
+    "एक्सपोर्ट मुनाफा कैसे निकालें?",
+    "मेरे ट्रेड का आज का अपडेट दें",
   ],
   gu: [
-    "નમસ્તે મુસાફિર, આજે મારો બિઝનેસ કેવો ચાલી રહ્યો છે?",
-    "મારા બાકી એક્સપોર્ટ ઇન્વૉઇસ બતાવો",
-    "કયા શિપમેન્ટ મોડા પડ્યા છે?",
+    "મારું લેટેસ્ટ શિપમેન્ટ ક્યાં છે?",
+    "બાકી ઇન્વૉઇસ બતાવો",
+    "એક્સપોર્ટ નફો કેવી રીતે ગણવો?",
+    "મારા ટ્રેડનો આજનો અપડેટ આપો",
   ],
 };
 
@@ -58,24 +62,25 @@ interface QueuedChunk {
   language: LangCode;
   audio_b64?: string | null;
   content_type?: string;
-  voice_profile?: { lang?: string; pitch?: number; rate?: number };
+  voice_unavailable?: boolean;
+  user_notice?: string;
 }
 
 export default function MusafirStudioPage() {
-  const { activeOrg } = useAuth();
+  const { activeOrg, organisations, switchOrganisation } = useAuth();
   const qc = useQueryClient();
 
   const [language, setLanguage] = useState<LangCode>("en");
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [contextTxId, setContextTxId] = useState<string>("");
   const [input, setInput] = useState("");
-  const [liveTranscript, setLiveTranscript] = useState("");
+  const [liveUserUtterance, setLiveUserUtterance] = useState("");
   const [avatarState, setAvatarState] = useState<AvatarState>("idle");
+  const [micVolume, setMicVolume] = useState(0);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [continuousMode, setContinuousMode] = useState(false);
-  const [showHistoryDrawer, setShowHistoryDrawer] = useState(true);
-  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [showDrawer, setShowDrawer] = useState(false);
+  const [friendlyNotice, setFriendlyNotice] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [approvalStatusMap, setApprovalStatusMap] = useState<Record<string, string>>({});
 
@@ -84,10 +89,8 @@ export default function MusafirStudioPage() {
     lipSyncRef.current = new LipSyncDriver();
   }
 
+  const micSessionRef = useRef<MicRecorderSession | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const recognitionRef = useRef<any>(null);
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const transcriptBufferRef = useRef<string>("");
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const playbackQueueRef = useRef<QueuedChunk[]>([]);
   const isPlayingQueueRef = useRef(false);
@@ -135,11 +138,11 @@ export default function MusafirStudioPage() {
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages.length, showDrawer]);
 
   const getViseme = useCallback(() => {
     if (!lipSyncRef.current) {
-      return { aperture: 0, spread: 0.08, round: 0, energy: 0, smile: 0.16 };
+      return { aperture: 0, spread: 0.08, round: 0, energy: 0, smile: 0.18 };
     }
     return lipSyncRef.current.sample(avatarState);
   }, [avatarState]);
@@ -156,9 +159,7 @@ export default function MusafirStudioPage() {
       audioElRef.current.currentTime = 0;
       audioElRef.current = null;
     }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+
     if (markInterrupted) {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "interrupt" }));
@@ -166,29 +167,13 @@ export default function MusafirStudioPage() {
       setAvatarState("interrupted");
       setTimeout(() => {
         setAvatarState((curr) => (curr === "interrupted" ? "idle" : curr));
-      }, 900);
+      }, 650);
     } else {
       setAvatarState((curr) => (curr === "speaking" ? "idle" : curr));
     }
   }, []);
 
-  const stopListening = useCallback(() => {
-    if (silenceTimerRef.current) {
-      clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      } catch {
-        // ignore double stop
-      }
-      recognitionRef.current = null;
-    }
-  }, []);
-
-  const startVoiceCaptureRef = useRef<() => void>(() => {});
+  const startMicRecordingRef = useRef<() => void>(() => {});
 
   const playNextInQueue = useCallback(() => {
     if (isPlayingQueueRef.current) return;
@@ -198,9 +183,18 @@ export default function MusafirStudioPage() {
       setAvatarState("idle");
       if (continuousModeRef.current && !pendingApprovalEndStateRef.current) {
         setTimeout(() => {
-          startVoiceCaptureRef.current();
-        }, 380);
+          startMicRecordingRef.current();
+        }, 350);
       }
+      return;
+    }
+
+    if (next.voice_unavailable || !next.audio_b64) {
+      if (next.user_notice) {
+        setFriendlyNotice(next.user_notice);
+      }
+      isPlayingQueueRef.current = false;
+      playNextInQueue();
       return;
     }
 
@@ -212,63 +206,31 @@ export default function MusafirStudioPage() {
       playNextInQueue();
     };
 
-    if (next.audio_b64) {
-      try {
-        const raw = atob(next.audio_b64);
-        const bytes = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        const blob = new Blob([bytes], { type: next.content_type || "audio/mpeg" });
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        audioElRef.current = audio;
-        lipSyncRef.current?.attachAudioElement(audio);
-        audio.onended = () => {
-          URL.revokeObjectURL(url);
-          audioElRef.current = null;
-          onChunkFinished();
-        };
-        audio.onerror = () => {
-          URL.revokeObjectURL(url);
-          audioElRef.current = null;
-          onChunkFinished();
-        };
-        void audio.play().catch(onChunkFinished);
-        return;
-      } catch {
+    try {
+      const raw = atob(next.audio_b64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      const blob = new Blob([bytes], { type: next.content_type || "audio/mpeg" });
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioElRef.current = audio;
+      lipSyncRef.current?.attachAudioElement(audio);
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        audioElRef.current = null;
         onChunkFinished();
-        return;
-      }
-    }
-
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      const utter = new SpeechSynthesisUtterance(next.text);
-      const bcp =
-        next.voice_profile?.lang ||
-        LANG_OPTIONS.find((l) => l.code === next.language)?.bcp47 ||
-        "en-IN";
-      utter.lang = bcp;
-      utter.pitch = next.voice_profile?.pitch ?? 0.86;
-      utter.rate = next.voice_profile?.rate ?? 0.96;
-
-      const voices = window.speechSynthesis.getVoices();
-      const preferred =
-        voices.find(
-          (v) =>
-            v.lang.toLowerCase().startsWith(next.language) &&
-            /male|rishi|prabhat|madhur|rav|daniel|david/i.test(v.name)
-        ) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(next.language)) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith("en-in"));
-      if (preferred) utter.voice = preferred;
-
-      lipSyncRef.current?.startBoundarySync(next.text);
-      utter.onboundary = (ev: SpeechSynthesisEvent) => {
-        lipSyncRef.current?.onSpeechBoundary(ev.charIndex || 0, ev.charLength || 5);
       };
-      utter.onend = onChunkFinished;
-      utter.onerror = onChunkFinished;
-      window.speechSynthesis.speak(utter);
-    } else {
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        audioElRef.current = null;
+        setFriendlyNotice("I can still show you my answer here, while audio playback had a brief hiccup.");
+        onChunkFinished();
+      };
+      void audio.play().catch(() => {
+        setFriendlyNotice("Browser audio autoplay was blocked — click Speak on any reply to hear it aloud.");
+        onChunkFinished();
+      });
+    } catch {
       onChunkFinished();
     }
   }, []);
@@ -285,7 +247,6 @@ export default function MusafirStudioPage() {
         return;
       }
 
-      // HTTP REST sentence-by-sentence fallback when WS not used (e.g. Listen replay)
       for (const sentence of sentences) {
         if (!sentence.trim()) continue;
         try {
@@ -321,12 +282,20 @@ export default function MusafirStudioPage() {
             playbackQueueRef.current.push({
               text: sentence,
               language: lang,
-              voice_profile: meta?.voice_profile,
+              voice_unavailable: true,
+              user_notice:
+                meta?.user_message ||
+                "I can still show you my answer here, while voice playback is temporarily unavailable.",
             });
           }
           playNextInQueue();
         } catch {
-          playbackQueueRef.current.push({ text: sentence, language: lang });
+          playbackQueueRef.current.push({
+            text: sentence,
+            language: lang,
+            voice_unavailable: true,
+            user_notice: "I can still show you my answer here, while voice playback is temporarily unavailable.",
+          });
           playNextInQueue();
         }
       }
@@ -334,7 +303,6 @@ export default function MusafirStudioPage() {
     [playNextInQueue]
   );
 
-  // Establish persistent authenticated WebSocket for low-latency streaming turns & barge-in
   useEffect(() => {
     if (!activeOrg || typeof window === "undefined") return;
     const token = localStorage.getItem("tc_access_token");
@@ -355,7 +323,7 @@ export default function MusafirStudioPage() {
         if (data.type === "ready") {
           setWsConnected(true);
         } else if (data.type === "state") {
-          if (data.state === "processing") setAvatarState("processing");
+          if (data.state === "processing") setAvatarState("thinking");
           else if (data.state === "interrupted") setAvatarState("interrupted");
         } else if (data.type === "turn_result") {
           if (data.conversation_id && data.conversation_id !== selectedConvIdRef.current) {
@@ -375,12 +343,13 @@ export default function MusafirStudioPage() {
                 language: languageRef.current,
                 audio_b64: data.audio_b64,
                 content_type: data.content_type,
-                voice_profile: data.voice_profile,
+                voice_unavailable: data.voice_unavailable,
+                user_notice: data.user_notice,
               },
             ]);
           }
         } else if (data.type === "error") {
-          setError(data.detail || "Realtime voice connection error.");
+          setFriendlyNotice("I'm having trouble connecting right now. Give me a moment and try again.");
           setAvatarState("error");
         }
       } catch {
@@ -388,10 +357,7 @@ export default function MusafirStudioPage() {
       }
     };
 
-    ws.onerror = () => {
-      setWsConnected(false);
-    };
-
+    ws.onerror = () => setWsConnected(false);
     ws.onclose = () => {
       if (!closedByUser) setWsConnected(false);
     };
@@ -401,9 +367,9 @@ export default function MusafirStudioPage() {
       ws.close();
       wsRef.current = null;
       stopSpeechOutput(false);
-      stopListening();
+      micSessionRef.current?.cancel();
     };
-  }, [activeOrg, enqueueSpeech, qc, stopListening, stopSpeechOutput]);
+  }, [activeOrg, enqueueSpeech, qc, stopSpeechOutput]);
 
   const sendTurn = useCallback(
     async (overrideText?: string, mode: "text" | "voice" = "text") => {
@@ -412,11 +378,10 @@ export default function MusafirStudioPage() {
 
       const wasSpeaking = avatarState === "speaking";
       stopSpeechOutput(wasSpeaking);
-      setError(null);
-      setVoiceNotice(null);
-      setLiveTranscript(mode === "voice" ? queryText : "");
+      setFriendlyNotice(null);
+      setLiveUserUtterance(queryText);
       if (!overrideText) setInput("");
-      setAvatarState("processing");
+      setAvatarState("thinking");
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(
@@ -433,7 +398,6 @@ export default function MusafirStudioPage() {
         return;
       }
 
-      // Clean REST fallback if WebSocket is unavailable
       try {
         const res = await apiFetch<any>("/musafir/chat", {
           method: "POST",
@@ -455,118 +419,113 @@ export default function MusafirStudioPage() {
         ]);
 
         if (autoSpeakRef.current && res?.message?.content) {
-          const sentences: string[] = res.speech_sentences?.length ? res.speech_sentences : [res.message.content];
+          const sentences: string[] = res.speech_sentences?.length
+            ? res.speech_sentences
+            : [res.message.content];
           await enqueueSpeech(sentences, (res.message.language as LangCode) || languageRef.current);
         } else {
           setAvatarState("idle");
         }
-      } catch (err) {
+      } catch {
         setAvatarState("error");
-        setError(err instanceof Error ? err.message : "MUSAFIR request failed.");
+        setFriendlyNotice("I'm having trouble connecting right now. Please try again in a moment.");
       }
     },
     [activeOrg?.id, avatarState, contextTxId, enqueueSpeech, input, qc, stopSpeechOutput]
   );
 
-  const startVoiceCapture = useCallback(() => {
-    setVoiceNotice(null);
-    setError(null);
+  const transcribeAndSendBlob = useCallback(
+    async (audioBlob: Blob) => {
+      setAvatarState("thinking");
+      setMicVolume(0);
+      try {
+        const form = new FormData();
+        form.append("file", audioBlob, "speech.webm");
+        form.append("language", languageRef.current);
 
+        const token = typeof window !== "undefined" ? localStorage.getItem("tc_access_token") : null;
+        const orgId = typeof window !== "undefined" ? localStorage.getItem("tc_org_id") : null;
+        const doPost = (override?: string | null) =>
+          fetch(`${API_BASE}/musafir/stt`, {
+            method: "POST",
+            headers: {
+              ...(override ?? token ? { Authorization: `Bearer ${override ?? token}` } : {}),
+              ...(orgId ? { "X-Organisation-Id": orgId } : {}),
+            },
+            body: form,
+          });
+        let res = await doPost();
+        if (res.status === 401) {
+          const refreshed = await refreshAccessToken();
+          if (refreshed) res = await doPost(refreshed);
+        }
+        if (!res.ok) {
+          setAvatarState("error");
+          setFriendlyNotice("I'm having trouble hearing clearly right now. Please try again or type below.");
+          return;
+        }
+        const stt = await res.json();
+        if (stt?.transcribed && stt?.text) {
+          await sendTurn(stt.text, "voice");
+        } else {
+          setAvatarState("idle");
+          setFriendlyNotice(stt?.user_message || "I didn't catch that clearly. Could you say it again?");
+        }
+      } catch {
+        setAvatarState("error");
+        setFriendlyNotice("I'm having trouble connecting to transcribe your voice. You can type your message below.");
+      }
+    },
+    [sendTurn]
+  );
+
+  const startMicRecording = useCallback(async () => {
+    setFriendlyNotice(null);
     if (avatarState === "speaking") {
-      // Immediate barge-in interruption
+      // Immediate barge-in interruption before capturing user's speech
       stopSpeechOutput(true);
     }
 
-    const SpeechRec =
-      typeof window !== "undefined"
-        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-        : null;
-
-    if (!SpeechRec) {
-      setVoiceNotice(
-        "Browser Web Speech microphone recognition is unavailable here. Type your question below — MUSAFIR will still answer and speak aloud cleanly."
-      );
-      return;
-    }
-
-    stopListening();
-    const rec = new SpeechRec();
-    rec.lang = LANG_OPTIONS.find((l) => l.code === languageRef.current)?.bcp47 || "en-IN";
-    rec.interimResults = true;
-    rec.continuous = true;
-    rec.maxAlternatives = 1;
-    transcriptBufferRef.current = "";
-    recognitionRef.current = rec;
-    setLiveTranscript("");
+    micSessionRef.current?.cancel();
+    const session = new MicRecorderSession();
+    micSessionRef.current = session;
     setAvatarState("listening");
 
-    const commitBufferedSpeech = () => {
-      const spoken = transcriptBufferRef.current.trim();
-      stopListening();
-      if (spoken) {
-        void sendTurn(spoken, "voice");
-      } else {
-        setAvatarState("idle");
-      }
-    };
-
-    rec.onresult = (event: any) => {
-      let full = "";
-      for (let i = 0; i < event.results.length; i++) {
-        full += event.results[i][0].transcript + " ";
-      }
-      const trimmed = full.trim();
-      transcriptBufferRef.current = trimmed;
-      setLiveTranscript(trimmed);
-
-      // End-of-speech silence window (1.15s) prevents cutting off final words cleanly
-      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = setTimeout(commitBufferedSpeech, 1150);
-    };
-
-    rec.onerror = (ev: any) => {
-      stopListening();
-      if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+    const ok = await session.start(continuousModeRef.current, {
+      onVolume: (lvl) => setMicVolume(lvl),
+      onComplete: (blob) => {
+        void transcribeAndSendBlob(blob);
+      },
+      onError: (friendlyMsg) => {
+        setMicVolume(0);
         setAvatarState("error");
-        setVoiceNotice("Microphone permission denied. Allow mic access or type below to talk with MUSAFIR.");
-      } else if (ev?.error === "no-speech") {
-        setAvatarState("idle");
-      } else {
-        setAvatarState("error");
-        setVoiceNotice(`Voice capture stopped (${ev?.error || "unavailable"}). You can retry or type below.`);
-      }
-    };
+        setFriendlyNotice(friendlyMsg);
+      },
+    });
 
-    rec.onend = () => {
-      setAvatarState((curr) => (curr === "listening" ? "idle" : curr));
-    };
-
-    try {
-      rec.start();
-    } catch {
-      setAvatarState("error");
-      setVoiceNotice("Could not access microphone device.");
+    if (!ok) {
+      micSessionRef.current = null;
     }
-  }, [avatarState, sendTurn, stopListening, stopSpeechOutput]);
+  }, [avatarState, stopSpeechOutput, transcribeAndSendBlob]);
 
-  startVoiceCaptureRef.current = startVoiceCapture;
+  startMicRecordingRef.current = () => {
+    void startMicRecording();
+  };
 
-  const handleMicToggle = () => {
+  const handleMicButton = () => {
     if (avatarState === "listening") {
-      const buffered = transcriptBufferRef.current.trim();
-      stopListening();
-      if (buffered) void sendTurn(buffered, "voice");
-      else setAvatarState("idle");
+      micSessionRef.current?.stopAndEmit();
+      micSessionRef.current = null;
     } else {
-      startVoiceCapture();
+      void startMicRecording();
     }
   };
 
   const handleNewConversation = async () => {
-    setError(null);
+    setFriendlyNotice(null);
     stopSpeechOutput(false);
-    stopListening();
-    setLiveTranscript("");
+    micSessionRef.current?.cancel();
+    setLiveUserUtterance("");
     try {
       const conv = await apiFetch<any>("/musafir/conversations", {
         method: "POST",
@@ -577,25 +536,30 @@ export default function MusafirStudioPage() {
         }),
       });
       setSelectedConvId(conv.id);
+      setAvatarState("idle");
       await qc.invalidateQueries({ queryKey: ["musafir-convs", activeOrg?.id] });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start new conversation.");
+    } catch {
+      setFriendlyNotice("Couldn't start a fresh conversation right now. Please try again.");
     }
   };
 
   const handleDecideInlineApproval = async (approvalId: string, decision: "approve" | "reject") => {
-    setError(null);
+    setFriendlyNotice(null);
     try {
       const res = await apiFetch<any>(`/approvals/${approvalId}/decide`, {
         method: "POST",
-        body: JSON.stringify({ decision, decision_note: "Confirmed via MUSAFIR AI Voice Studio" }),
+        body: JSON.stringify({ decision, decision_note: "Confirmed via MUSAFIR AI Studio" }),
       });
-      setApprovalStatusMap((prev) => ({ ...prev, [approvalId]: `${res.status}: ${res.execution_result}` }));
+      setApprovalStatusMap((prev) => ({
+        ...prev,
+        [approvalId]: res.execution_result || (decision === "approve" ? "Approved." : "Cancelled."),
+      }));
       pendingApprovalEndStateRef.current = false;
-      setAvatarState("idle");
+      setAvatarState("success");
+      setTimeout(() => setAvatarState((c) => (c === "success" ? "idle" : c)), 1800);
       await qc.invalidateQueries({ queryKey: ["ops-approvals", activeOrg?.id] });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not confirm approval.");
+    } catch {
+      setFriendlyNotice("Couldn't complete that confirmation right now. Check Operations Approvals or try again.");
     }
   };
 
@@ -603,167 +567,252 @@ export default function MusafirStudioPage() {
 
   const statusHeadline =
     avatarState === "listening"
-      ? "Listening to you..."
-      : avatarState === "processing"
-        ? "Thinking & checking TradeCheck records..."
+      ? "Listening..."
+      : avatarState === "thinking"
+        ? "Thinking..."
         : avatarState === "speaking"
-          ? "MUSAFIR is speaking"
-          : avatarState === "interrupted"
-            ? "Interrupted — ready for your next question"
-            : avatarState === "error"
-              ? "Voice or connection notice"
-              : "Talk to MUSAFIR — Ready when you are";
+          ? "Musafir is speaking"
+          : avatarState === "success"
+            ? "Done"
+            : avatarState === "interrupted"
+              ? "Interrupted — go ahead"
+              : avatarState === "error"
+                ? "Let's check that"
+                : "Talk to MUSAFIR";
 
   return (
-    <div className="grid gap-6 xl:grid-cols-12">
-      {/* PRIMARY CENTERPIECE: VOICE-FIRST EMBODIED AVATAR STUDIO */}
-      <div className={showHistoryDrawer ? "xl:col-span-7" : "xl:col-span-12"}>
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          {/* Top Compact Header: Identity + Language + Mode Toggles */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 font-mono text-[11px] font-semibold text-teal-700">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                MUSAFIR AI STUDIO
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                  wsConnected ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                <Radio className="h-3 w-3" />
-                {wsConnected ? "Realtime WS" : "HTTP Sync"}
-              </span>
-            </div>
+    <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-gradient-to-b from-[#F8F7F4] via-[#F2F5F7] to-[#E9EFF2] text-[#1E293B]">
+      {/* Subtle Ambient Architectural Radial Backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(20,184,166,0.11),rgba(10,26,58,0.03)_46%,transparent_72%)]"
+      />
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Language Switcher */}
-              <div className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 p-0.5">
-                <Languages className="ml-2 mr-1 h-3.5 w-3.5 text-teal-600" />
-                {LANG_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    onClick={() => setLanguage(opt.code)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                      language === opt.code
-                        ? "bg-[#0A1A3A] text-white"
-                        : "text-slate-600 hover:text-[#0A1A3A]"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+      {/* TOP BAR */}
+      <header className="relative z-20 flex h-16 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/75 px-2.5 backdrop-blur-md sm:px-6">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+          <Link
+            href="/app"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#14B8A6] hover:text-[#0A1A3A] sm:px-3"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Workspace</span>
+          </Link>
 
-              <button
-                type="button"
-                onClick={() => setShowHistoryDrawer((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <MessageSquare className="h-3.5 w-3.5 text-teal-600" />
-                {showHistoryDrawer ? "Hide Thread" : "Show Thread"}
-              </button>
-            </div>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#0A1A3A] px-2.5 py-1 text-[11px] font-bold tracking-wide text-white sm:px-3 sm:text-xs">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#14B8A6]" />
+              MUSAFIR AI
+            </span>
+            <span
+              className={`hidden items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex ${
+                wsConnected ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              <Radio className="h-3 w-3" />
+              {wsConnected ? "Live Voice Ready" : "Standard Sync"}
+            </span>
           </div>
 
-          {/* Center Interactive Portrait Stage */}
-          <div className="mt-6 flex flex-col items-center text-center">
-            <div className="relative flex flex-col items-center">
-              <div className="relative h-72 w-72 overflow-hidden rounded-3xl border border-slate-200 bg-black shadow-lg sm:h-80 sm:w-80">
-                <MusafirAvatarCanvas state={avatarState} getViseme={getViseme} className="h-full w-full" />
-
-                {/* Clean subtle top-right state badge */}
-                <div className="absolute right-3 top-3 rounded-full bg-black/70 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur-sm">
-                  {avatarState}
-                </div>
-              </div>
-
-              {/* Conversational Status Headline */}
-              <div className="mt-4 flex items-center gap-2 text-base font-bold text-[#0A1A3A]">
-                {avatarState === "processing" && <Loader2 className="h-4 w-4 animate-spin text-teal-600" />}
-                <span>{statusHeadline}</span>
-              </div>
-
-              {/* Live Voice Caption / Active Response Readout */}
-              <div className="mt-2 w-full max-w-2xl rounded-2xl border border-slate-100 bg-slate-50/90 px-4 py-3 text-sm text-slate-700">
-                {liveTranscript && (
-                  <div className="mb-1.5 text-xs font-medium text-teal-700">
-                    You: &ldquo;{liveTranscript}&rdquo;
-                  </div>
-                )}
-                {latestAssistant ? (
-                  <p className="whitespace-pre-wrap leading-relaxed text-slate-800">{latestAssistant.content}</p>
-                ) : (
-                  <p className="text-slate-500">
-                    Press Speak or type a question below. Ask about your live TradeCheck shipments, overdue invoices, landed profit, or general trade questions.
-                  </p>
-                )}
-
-                {latestAssistant?.pending_approval_id && (
-                  <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-950">
-                    <div className="font-bold">Confirmation Required Before External Action</div>
-                    {approvalStatusMap[latestAssistant.pending_approval_id] ? (
-                      <div className="mt-1 font-semibold text-emerald-800">
-                        {approvalStatusMap[latestAssistant.pending_approval_id]}
-                      </div>
-                    ) : (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "approve")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 font-semibold text-white hover:bg-teal-700"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Confirm &amp; Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "reject")}
-                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancel Draft
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+          {activeOrg && (
+            <div className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 md:flex">
+              <Building2 className="h-3.5 w-3.5 text-[#14B8A6]" />
+              <select
+                aria-label="Organisation"
+                value={activeOrg.id}
+                onChange={(e) => {
+                  switchOrganisation(e.target.value);
+                  qc.invalidateQueries();
+                }}
+                className="max-w-[170px] truncate bg-transparent text-xs font-semibold text-[#0A1A3A] focus:outline-none"
+              >
+                {organisations.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name}
+                  </option>
+                ))}
+              </select>
             </div>
+          )}
+        </div>
 
-            {(error || voiceNotice) && (
-              <div className="mt-3 w-full max-w-2xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
-                {error || voiceNotice}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Multilingual Segmented Pill */}
+          <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 shadow-sm">
+            <Languages className="ml-2 mr-1 hidden h-3.5 w-3.5 text-[#14B8A6] sm:block" />
+            {LANG_OPTIONS.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setLanguage(opt.code)}
+                className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition-colors sm:px-2.5 sm:text-xs ${
+                  language === opt.code
+                    ? "bg-[#0A1A3A] text-white"
+                    : "text-slate-600 hover:text-[#0A1A3A]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Expandable Conversation Drawer Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowDrawer((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+              showDrawer
+                ? "border-[#14B8A6] bg-teal-50 text-[#0A1A3A]"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[#14B8A6]" />
+            <span className="hidden sm:inline">Conversation</span>
+            {messages.length > 0 && (
+              <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-700">
+                {messages.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* MAIN IMMERSIVE HERO STAGE (65-75% AVATAR FOCUS) */}
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-between px-4 py-4 sm:px-6 sm:py-6">
+        <div className="flex flex-1 flex-col items-center justify-center text-center">
+          {/* Oversized Animated Portrait Stage */}
+          <div className="relative flex items-center justify-center">
+            {/* Subtle reactive sound-wave halo only during listening/speaking */}
+            <div
+              aria-hidden="true"
+              style={{
+                transform:
+                  avatarState === "listening"
+                    ? `scale(${1 + micVolume * 0.14})`
+                    : avatarState === "speaking"
+                      ? "scale(1.06)"
+                      : "scale(1)",
+              }}
+              className={`pointer-events-none absolute inset-3 rounded-full transition-transform duration-150 ${
+                avatarState === "listening"
+                  ? "bg-teal-400/20 ring-2 ring-teal-500/40"
+                  : avatarState === "speaking"
+                    ? "bg-sky-400/15 ring-2 ring-[#14B8A6]/35"
+                    : avatarState === "thinking"
+                      ? "bg-amber-300/15 ring-2 ring-amber-400/35"
+                      : "bg-slate-400/5"
+              }`}
+            />
+
+            <MusafirAvatarCanvas
+              state={avatarState}
+              getViseme={getViseme}
+              className="relative h-[300px] w-[300px] sm:h-[400px] sm:w-[400px] lg:h-[450px] lg:w-[450px]"
+            />
+          </div>
+
+          {/* Crisp Conversational Status & Live Subtitle */}
+          <div className="mt-2 flex items-center justify-center gap-2 text-sm font-bold tracking-wide text-[#0A1A3A] sm:text-base">
+            {avatarState === "thinking" && <Loader2 className="h-4 w-4 animate-spin text-[#14B8A6]" />}
+            <span>{statusHeadline}</span>
+          </div>
+
+          <div className="mt-2.5 w-full max-w-2xl rounded-2xl border border-slate-200/90 bg-white/85 px-5 py-3.5 text-sm shadow-sm backdrop-blur-sm">
+            {liveUserUtterance && (
+              <div className="mb-1 text-xs font-medium text-[#14B8A6]">
+                You: &ldquo;{liveUserUtterance}&rdquo;
               </div>
             )}
+            {latestAssistant ? (
+              <p className="whitespace-pre-wrap leading-relaxed text-[#1E293B]">{latestAssistant.content}</p>
+            ) : (
+              <p className="text-slate-600">
+                Press the microphone and speak naturally in English, Hindi, or Gujarati — or type below.
+              </p>
+            )}
 
-            {/* Primary Voice + Text Controls */}
-            <div className="mt-5 flex w-full max-w-2xl flex-wrap items-center justify-center gap-2.5">
+            {latestAssistant?.pending_approval_id && (
+              <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 p-3 text-left text-xs text-amber-950">
+                <div className="font-bold">Confirmation Required Before External Action</div>
+                {approvalStatusMap[latestAssistant.pending_approval_id] ? (
+                  <div className="mt-1 font-semibold text-emerald-800">
+                    {approvalStatusMap[latestAssistant.pending_approval_id]}
+                  </div>
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "approve")}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#14B8A6] px-3 py-1.5 font-semibold text-white hover:bg-teal-600"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Confirm &amp; Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "reject")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Cancel Draft
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {friendlyNotice && (
+            <div className="mt-2.5 w-full max-w-2xl rounded-xl border border-amber-200 bg-amber-50/95 px-4 py-2 text-xs font-medium text-amber-900">
+              {friendlyNotice}
+            </div>
+          )}
+        </div>
+
+        {/* BOTTOM VOICE-FIRST INTERACTION DOCK */}
+        <section className="mt-4 w-full max-w-3xl rounded-3xl border border-slate-200/90 bg-white/90 p-4 shadow-lg backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-center gap-2.5 sm:justify-between">
+            {/* Primary Tactile Mic Orb + Interrupt */}
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={handleMicToggle}
-                className={`inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold shadow-sm transition-all ${
+                onClick={handleMicButton}
+                className={`relative inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold shadow-sm transition-all ${
                   avatarState === "listening"
-                    ? "bg-teal-600 text-white hover:bg-teal-700"
+                    ? "bg-[#14B8A6] text-white ring-4 ring-teal-500/25"
                     : "bg-[#0A1A3A] text-white hover:bg-[#17306B]"
                 }`}
               >
                 {avatarState === "listening" ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                {avatarState === "listening" ? "Stop & Send Speech" : "Speak to MUSAFIR"}
+                {avatarState === "listening" ? "Send Speech" : "Speak to MUSAFIR"}
               </button>
+
+              {avatarState === "listening" && (
+                <div className="flex h-6 items-center gap-1 px-1" aria-label="Live microphone input level">
+                  {[0.25, 0.55, 0.85, 0.55, 0.25].map((scale, i) => (
+                    <span
+                      key={i}
+                      style={{ height: `${Math.max(6, Math.round(6 + micVolume * 18 * scale))}px` }}
+                      className="w-1 rounded-full bg-[#14B8A6] transition-all duration-75"
+                    />
+                  ))}
+                </div>
+              )}
 
               {avatarState === "speaking" && (
                 <button
                   type="button"
                   onClick={() => stopSpeechOutput(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-100"
                 >
                   <Square className="h-3.5 w-3.5" />
-                  Interrupt / Stop
+                  Interrupt
                 </button>
               )}
+            </div>
 
+            {/* Secondary Voice Controls */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -771,205 +820,207 @@ export default function MusafirStudioPage() {
                   setAutoSpeak(next);
                   if (!next) stopSpeechOutput(false);
                 }}
-                title={autoSpeak ? "Mute voice output" : "Unmute voice output"}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-3 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
                   autoSpeak
                     ? "border-teal-200 bg-teal-50 text-teal-800"
                     : "border-slate-200 bg-white text-slate-600"
                 }`}
               >
-                {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                {autoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
                 {autoSpeak ? "Voice On" : "Muted"}
               </button>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-700">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={continuousMode}
                   onChange={(e) => setContinuousMode(e.target.checked)}
                   className="rounded border-slate-300"
                 />
-                Hands-Free Loop
+                Hands-Free
               </label>
 
               <button
                 type="button"
                 onClick={handleNewConversation}
-                className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                title="Reset session"
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset
               </button>
             </div>
-
-            {/* Text Input Fallback (Also speaks automatically unless muted) */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void sendTurn(undefined, "text");
-              }}
-              className="mt-4 flex w-full max-w-2xl items-center gap-2"
-            >
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={
-                  language === "hi"
-                    ? "ट्रेड, शिपमेंट, इनवॉइस या कोई भी सवाल टाइप करें (MUSAFIR बोलकर जवाब देगा)..."
-                    : language === "gu"
-                      ? "ટ્રેડ, શિપમેન્ટ, ઇન્વૉઇસ કે કોઈ પણ પ્રશ્ન લખો (MUSAFIR બોલીને જવાબ આપશે)..."
-                      : "Type any question here — MUSAFIR answers with synchronized voice & text..."
-                }
-                className="flex-1 rounded-full border border-slate-200 px-4 py-2.5 text-sm focus:border-teal-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={avatarState === "processing" || !input.trim()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#0A1A3A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#17306B] disabled:opacity-50"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Send
-              </button>
-            </form>
-
-            {/* Quick Conversation Starters */}
-            <div className="mt-4 flex max-w-2xl flex-wrap justify-center gap-1.5">
-              {QUICK_PROMPTS[language].map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => void sendTurn(prompt, "text")}
-                  className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-700 hover:border-teal-500 hover:bg-white hover:text-teal-700"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
           </div>
-        </div>
-      </div>
 
-      {/* SECONDARY COLUMN: PERSISTENT SESSIONS, TRANSCRIPT, CONTEXT & ADAPTER TELEMETRY */}
-      {showHistoryDrawer && (
-        <div className="flex flex-col gap-4 xl:col-span-5">
-          {/* Context Filter + Voice Status */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Workspace Context &amp; Voice Engine
-              </div>
+          {/* Accessible Inline Text Alternative (Spoken automatically when Voice On) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendTurn(undefined, "text");
+            }}
+            className="mt-3 flex items-center gap-2"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={
+                language === "hi"
+                  ? "कोई भी सवाल पूछें — मुसाफ़िर बोलकर और लिखकर दोनों तरह जवाब देगा..."
+                  : language === "gu"
+                    ? "કોઈ પણ પ્રશ્ન લખો — મુસાફિર અવાજ અને લખાણ બંનેમાં જવાબ આપશે..."
+                    : "Type a message anytime — MUSAFIR speaks & answers right back..."
+              }
+              className="flex-1 rounded-full border border-slate-200 bg-[#F8F7F4] px-4 py-2.5 text-sm text-[#0A1A3A] focus:border-[#14B8A6] focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={avatarState === "thinking" || !input.trim()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0A1A3A] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#17306B] disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Send
+            </button>
+          </form>
+
+          {/* Compact Functional TradeCheck Context Prompts */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+            {QUICK_PROMPTS[language].map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => void sendTurn(prompt, "text")}
+                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#14B8A6] hover:bg-white hover:text-[#0A1A3A]"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      {/* EXPANDABLE CONVERSATION & CONTEXT DRAWER (COLLAPSED BY DEFAULT) */}
+      {showDrawer && (
+        <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[78vh] flex-col rounded-t-3xl border-t border-slate-200 bg-white shadow-2xl md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[400px] md:rounded-none md:border-l md:border-t-0">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div className="text-sm font-bold text-[#0A1A3A]">Conversation &amp; Trade Context</div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleNewConversation}
                 className="inline-flex items-center gap-1 rounded-full bg-[#0A1A3A] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#17306B]"
               >
                 <Plus className="h-3 w-3" />
-                New Session
+                New
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDrawer(false)}
+                aria-label="Close drawer"
+                className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
+          </div>
 
+          <div className="space-y-3 border-b border-slate-100 px-5 py-3">
             <select
               value={contextTxId}
               onChange={(e) => setContextTxId(e.target.value)}
-              className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
             >
               <option value="">All Organisation Workspace Records</option>
               {transactions.map((t) => (
                 <option key={t.id} value={t.id}>
-                  Focus TX: {t.reference_code} — {t.title}
+                  Focus: {t.reference_code} — {t.title}
                 </option>
               ))}
             </select>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600">
               <div className="min-w-0">
-                LLM: <span className="break-all font-mono font-semibold">{statusInfo?.llm_provider || "deterministic_tools"}</span>
+                Voice:{" "}
+                <span className="break-all font-mono font-semibold">
+                  {statusInfo?.tts_provider || "edge_neural_baritone"}
+                </span>
               </div>
               <div className="min-w-0">
-                Voice: <span className="break-all font-mono font-semibold">{statusInfo?.tts_provider || "browser_web_speech_fallback"}</span>
-              </div>
-              <div className="min-w-0">
-                Avatar: <span className="break-all font-mono font-semibold">{statusInfo?.rig_mode || "photoreal_landmark_canvas"}</span>
-              </div>
-              <div className="min-w-0">
-                STT: <span className="break-all font-mono font-semibold">{statusInfo?.stt_provider || "browser_speech_recognition_fallback"}</span>
+                Speech-to-Text:{" "}
+                <span className="break-all font-mono font-semibold">
+                  {statusInfo?.stt_provider || "local_faster_whisper"}
+                </span>
               </div>
             </div>
 
-            {/* Session selector */}
-            <div className="mt-3 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-              {conversations.slice(0, 6).map((conv) => (
-                <button
-                  key={conv.id}
-                  type="button"
-                  onClick={() => setSelectedConvId(conv.id)}
-                  className={`max-w-[180px] truncate rounded-full border px-3 py-1 text-[11px] ${
-                    selectedConvId === conv.id
-                      ? "border-teal-600 bg-teal-50 font-semibold text-teal-900"
-                      : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {conv.title}
-                </button>
-              ))}
-            </div>
+            {conversations.length > 0 && (
+              <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
+                {conversations.slice(0, 6).map((conv) => (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => setSelectedConvId(conv.id)}
+                    className={`max-w-[165px] truncate rounded-full border px-2.5 py-1 text-[11px] ${
+                      selectedConvId === conv.id
+                        ? "border-[#14B8A6] bg-teal-50 font-semibold text-[#0A1A3A]"
+                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {conv.title}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Full Persistent Message Log */}
-          <div className="flex h-[52vh] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-500">
-              Conversation Transcript ({messages.length})
-            </div>
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {messages.map((msg) => {
-                const isUser = msg.role === "user";
-                return (
-                  <div key={msg.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-                    <div
-                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs ${
-                        isUser
-                          ? "bg-[#0A1A3A] text-white"
-                          : "border border-slate-200 bg-slate-50 text-slate-800"
-                      }`}
-                    >
-                      <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
-                      {!isUser && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-1.5 text-[10px] text-slate-500">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              stopSpeechOutput(false);
-                              const prevAuto = autoSpeakRef.current;
-                              autoSpeakRef.current = true;
-                              void enqueueSpeech([msg.content], (msg.language as LangCode) || language).finally(() => {
-                                autoSpeakRef.current = prevAuto;
-                              });
-                            }}
-                            className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:text-teal-700"
-                          >
-                            <Volume2 className="h-3 w-3" />
-                            Speak
-                          </button>
-                          {msg.tool_calls_log?.map((tc: any, idx: number) => (
-                            <span key={idx} className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-teal-800">
-                              Tool: {tc.tool}
-                            </span>
-                          ))}
-                          {msg.citations?.map((cit: any, idx: number) => (
-                            <span key={idx} className="rounded bg-white px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200">
-                              Ref: {typeof cit === "string" ? cit : `${cit.source}${cit.detail ? ` — ${cit.detail}` : ""}`}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+          <div className="flex-1 space-y-3 overflow-y-auto p-5">
+            {messages.map((msg) => {
+              const isUser = msg.role === "user";
+              return (
+                <div key={msg.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+                  <div
+                    className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs ${
+                      isUser
+                        ? "bg-[#0A1A3A] text-white"
+                        : "border border-slate-200 bg-[#F8F7F4] text-slate-800"
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+                    {!isUser && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-1.5 text-[10px] text-slate-500">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopSpeechOutput(false);
+                            const prevAuto = autoSpeakRef.current;
+                            autoSpeakRef.current = true;
+                            void enqueueSpeech([msg.content], (msg.language as LangCode) || language).finally(() => {
+                              autoSpeakRef.current = prevAuto;
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:text-[#14B8A6]"
+                        >
+                          <Volume2 className="h-3 w-3" />
+                          Speak
+                        </button>
+                        {msg.tool_calls_log?.map((tc: any, idx: number) => (
+                          <span key={idx} className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-teal-800">
+                            Tool: {tc.tool}
+                          </span>
+                        ))}
+                        {msg.citations?.map((cit: any, idx: number) => (
+                          <span key={idx} className="rounded bg-white px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200">
+                            Ref: {typeof cit === "string" ? cit : `${cit.source}${cit.detail ? ` — ${cit.detail}` : ""}`}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                );
-              })}
-              <div ref={chatEndRef} />
-            </div>
+                </div>
+              );
+            })}
+            <div ref={chatEndRef} />
           </div>
-        </div>
+        </aside>
       )}
     </div>
   );

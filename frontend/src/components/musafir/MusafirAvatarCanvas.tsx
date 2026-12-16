@@ -17,12 +17,93 @@ const COLLAR_SPLIT_Y = 544;
 
 const LEFT_EYE = { x: 294, y: 271, rx: 31, ry: 13 };
 const RIGHT_EYE = { x: 442, y: 271, rx: 31, ry: 13 };
-const MOUTH = { cx: 368, cy: 402, width: 108, jawWidth: 162, jawBottom: 500 };
+const MOUTH = { cx: 368, cy: 402, width: 108, jawWidth: 162 };
+
+/**
+ * Flood-fills ONLY exterior near-black pixels starting from outer edges so MUSAFIR's dark hair,
+ * pupils, beard, and suit remain 100% opaque while the black studio square blends smoothly
+ * into our warm ivory & teal ambient environment.
+ */
+function buildCutoutCanvas(img: HTMLImageElement): HTMLCanvasElement {
+  const off = document.createElement("canvas");
+  off.width = TEX_SIZE;
+  off.height = TEX_SIZE;
+  const ctx = off.getContext("2d");
+  if (!ctx) return off;
+
+  ctx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+  const frame = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE);
+  const data = frame.data;
+  const total = TEX_SIZE * TEX_SIZE;
+  const visited = new Uint8Array(total);
+  const bgMask = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const isExteriorBlack = (idx: number) => {
+    const p = idx * 4;
+    return data[p] < 22 && data[p + 1] < 22 && data[p + 2] < 22;
+  };
+
+  const pushIfBg = (x: number, y: number) => {
+    if (x < 0 || x >= TEX_SIZE || y < 0 || y >= TEX_SIZE) return;
+    const idx = y * TEX_SIZE + x;
+    if (visited[idx]) return;
+    visited[idx] = 1;
+    if (isExteriorBlack(idx)) {
+      bgMask[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < TEX_SIZE; x++) {
+    pushIfBg(x, 0);
+    pushIfBg(x, TEX_SIZE - 1);
+  }
+  for (let y = 0; y < TEX_SIZE; y++) {
+    pushIfBg(0, y);
+    pushIfBg(TEX_SIZE - 1, y);
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % TEX_SIZE;
+    const y = (idx - x) / TEX_SIZE;
+    pushIfBg(x - 1, y);
+    pushIfBg(x + 1, y);
+    pushIfBg(x, y - 1);
+    pushIfBg(x, y + 1);
+  }
+
+  for (let i = 0; i < total; i++) {
+    if (bgMask[i]) {
+      data[i * 4 + 3] = 0;
+    }
+  }
+
+  // Soft 1px alpha feather on pixels adjacent to cleared exterior backdrop
+  for (let y = 1; y < TEX_SIZE - 1; y++) {
+    for (let x = 1; x < TEX_SIZE - 1; x++) {
+      const idx = y * TEX_SIZE + x;
+      if (bgMask[idx]) continue;
+      if (bgMask[idx - 1] || bgMask[idx + 1] || bgMask[idx - TEX_SIZE] || bgMask[idx + TEX_SIZE]) {
+        const p = idx * 4;
+        const maxRgb = Math.max(data[p], data[p + 1], data[p + 2]);
+        if (maxRgb < 42) {
+          data[p + 3] = Math.round((maxRgb / 42) * 190);
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(frame, 0, 0);
+  return off;
+}
 
 export function MusafirAvatarCanvas({ state, getViseme, className = "" }: MusafirAvatarCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const headLayerRef = useRef<HTMLCanvasElement | null>(null);
+  const cutoutRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<AvatarState>(state);
   const getVisemeRef = useRef(getViseme);
   const [imageReady, setImageReady] = useState(false);
@@ -34,16 +115,7 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
     const img = new Image();
     img.src = "/assets/musafir-avatar.jpg";
     img.onload = () => {
-      imgRef.current = img;
-      // Prepare offscreen head texture so torso (suit/collar/tie) and animated head rig cleanly without seams
-      const off = document.createElement("canvas");
-      off.width = TEX_SIZE;
-      off.height = TEX_SIZE;
-      const octx = off.getContext("2d");
-      if (octx) {
-        octx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
-        headLayerRef.current = off;
-      }
+      cutoutRef.current = buildCutoutCanvas(img);
       setImageReady(true);
     };
   }, []);
@@ -52,7 +124,6 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
     if (!imageReady) return;
     let rafId = 0;
 
-    // Smooth kinematic state variables (zero React re-renders inside 60fps loop)
     let curNod = 0;
     let curTilt = 0;
     let curBreath = 0;
@@ -60,8 +131,8 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
     let curGazeX = 0;
     let curGazeY = 0;
 
-    let nextBlinkAt = performance.now() + 2600;
-    let blinkProgress = -1; // -1 = inactive, 0..1 = active blink cycle
+    let nextBlinkAt = performance.now() + 2400;
+    let blinkProgress = -1;
 
     const drawEyelid = (
       ctx: CanvasRenderingContext2D,
@@ -87,7 +158,6 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       ctx.fillStyle = grad;
       ctx.fillRect(ex - rx - 5, lidTop, rx * 2 + 10, lidHeight);
 
-      // Crisp natural upper eyelash edge moving down during blink
       ctx.strokeStyle = "rgba(44, 24, 15, 0.72)";
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -107,7 +177,6 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       const scaleX = 1 + v.spread * 0.075 - v.round * 0.085;
       const smileLift = v.smile * 2.2;
 
-      // Subtle eyebrow elevation from expression/listening/speaking emphasis
       if (Math.abs(browOffset) > 0.25) {
         ctx.save();
         ctx.beginPath();
@@ -119,16 +188,14 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       }
 
       if (jawDrop < 0.6 && Math.abs(v.spread - 0.08) < 0.06 && smileLift < 0.4) {
-        return; // Flush relaxed reference lips when silent
+        return;
       }
 
-      // 1. Soft anatomical mouth interior shadow + upper teeth edge revealed as jaw lowers
       ctx.save();
-      const openHalfW = Math.max(18, (MOUTH.width * 0.48) * scaleX - v.round * 10);
+      const openHalfW = Math.max(18, MOUTH.width * 0.48 * scaleX - v.round * 10);
       const upperLipBaseY = MOUTH.cy - jawDrop * 0.14 - smileLift * 0.4;
       const lowerLipTopY = MOUTH.cy + jawDrop * 0.86;
 
-      // Fill slightly feathered skin shadow behind parted cavity
       ctx.beginPath();
       ctx.moveTo(MOUTH.cx - openHalfW, MOUTH.cy + 1);
       ctx.quadraticCurveTo(MOUTH.cx, upperLipBaseY - 1, MOUTH.cx + openHalfW, MOUTH.cy + 1);
@@ -142,7 +209,6 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       ctx.fillStyle = cavityGrad;
       ctx.fill();
 
-      // Upper teeth visible proportionally when mouth opens naturally
       if (jawDrop > 3.2) {
         ctx.save();
         ctx.clip();
@@ -156,7 +222,6 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       }
       ctx.restore();
 
-      // 2. Lower lip + chin/beard follow jawDrop downwards with soft feathered blend onto face
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(
@@ -169,14 +234,12 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
         Math.PI * 2
       );
       ctx.clip();
-      // Translate & slightly scale horizontally for O/U vs E/I articulation
       ctx.translate(MOUTH.cx, MOUTH.cy + jawDrop);
       ctx.scale(scaleX, 1);
       ctx.translate(-MOUTH.cx, -MOUTH.cy);
       ctx.drawImage(src, 0, 0, TEX_SIZE, TEX_SIZE);
       ctx.restore();
 
-      // 3. Re-blend upper lip contour cleanly on top of cavity edge
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(MOUTH.cx, upperLipBaseY - 4, openHalfW + 14, 14, 0, 0, Math.PI * 2);
@@ -190,9 +253,8 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
 
     const renderFrame = (now: number) => {
       const canvas = canvasRef.current;
-      const headTex = headLayerRef.current;
-      const img = imgRef.current;
-      if (!canvas || !headTex || !img) {
+      const cutout = cutoutRef.current;
+      if (!canvas || !cutout) {
         rafId = requestAnimationFrame(renderFrame);
         return;
       }
@@ -204,22 +266,20 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       const v = getVisemeRef.current();
       const t = now * 0.001;
 
-      // Update natural blinking timeline
       if (blinkProgress < 0 && now >= nextBlinkAt) {
         blinkProgress = 0;
       }
       let blinkClose = 0;
       if (blinkProgress >= 0) {
-        blinkProgress += 0.16; // ~135ms natural crisp blink
+        blinkProgress += 0.16;
         if (blinkProgress >= 1) {
           blinkProgress = -1;
-          nextBlinkAt = now + 2800 + ((Math.sin(t * 17.3) * 0.5 + 0.5) * 3200);
+          nextBlinkAt = now + 2800 + (Math.sin(t * 17.3) * 0.5 + 0.5) * 3200;
         } else {
           blinkClose = Math.sin(blinkProgress * Math.PI);
         }
       }
 
-      // Conversational posture targets derived strictly from dialogue state + audio energy
       let targetBreath = Math.sin(t * 1.45) * 1.3;
       let targetNod = 0;
       let targetTilt = 0;
@@ -232,20 +292,24 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
         targetTilt = Math.sin(t * 0.55) * 0.008;
         targetBrow = Math.sin(t * 0.7) * 0.6;
       } else if (curState === "listening") {
-        targetNod = 2.6 + Math.sin(t * 1.8) * 1.2;
+        targetNod = 2.4 + Math.sin(t * 1.8) * 1.1;
         targetTilt = -0.022;
-        targetBrow = 2.4;
-      } else if (curState === "processing") {
+        targetBrow = 2.6;
+      } else if (curState === "thinking") {
         targetNod = -1.6;
         targetTilt = 0.016;
-        targetBrow = -1.2;
+        targetBrow = -1.1;
         targetGx = Math.sin(t * 2.1) * 1.8;
         targetGy = -1.8;
       } else if (curState === "speaking") {
         const cadence = v.energy;
         targetNod = cadence * 4.5 * Math.sin(t * 3.4) + cadence * 1.4;
-        targetTilt = (Math.sin(t * 1.2) * 0.018) * (0.45 + cadence * 0.85);
+        targetTilt = Math.sin(t * 1.2) * 0.018 * (0.45 + cadence * 0.85);
         targetBrow = cadence * 3.2;
+      } else if (curState === "success") {
+        targetNod = 3.2;
+        targetTilt = 0.01;
+        targetBrow = 2.2;
       } else if (curState === "interrupted") {
         targetNod = -2.2;
         targetTilt = 0.004;
@@ -253,7 +317,7 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       } else if (curState === "error") {
         targetNod = 1.5;
         targetTilt = -0.014;
-        targetBrow = -1.5;
+        targetBrow = -1.4;
       }
 
       curBreath += (targetBreath - curBreath) * 0.08;
@@ -264,21 +328,18 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       curGazeY += (targetGy - curGazeY) * 0.1;
 
       ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
-      ctx.fillStyle = "#000000";
-      ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
 
-      // 1. Anchored suit / collar / tie torso (subtle breathing only)
+      // 1. Anchored suited torso & collar on transparent stage
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, COLLAR_SPLIT_Y - 12, TEX_SIZE, TEX_SIZE - (COLLAR_SPLIT_Y - 12));
       ctx.clip();
-      ctx.drawImage(img, 0, curBreath * 0.65, TEX_SIZE, TEX_SIZE);
+      ctx.drawImage(cutout, 0, curBreath * 0.65, TEX_SIZE, TEX_SIZE);
       ctx.restore();
 
-      // 2. Articulated Head & Neck rotating around neck pivot
+      // 2. Articulated Head & Neck rotating naturally around neck pivot
       ctx.save();
       ctx.beginPath();
-      // Feather-safe curved clip keeping neck seated behind collar
       ctx.moveTo(0, 0);
       ctx.lineTo(TEX_SIZE, 0);
       ctx.lineTo(TEX_SIZE, COLLAR_SPLIT_Y + 6);
@@ -290,9 +351,8 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       ctx.rotate(curTilt);
       ctx.translate(-NECK_PIVOT_X, -NECK_PIVOT_Y);
 
-      ctx.drawImage(headTex, 0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.drawImage(cutout, 0, 0, TEX_SIZE, TEX_SIZE);
 
-      // Subtle gaze pupil micro-shift during listening/thinking (subtle overlay inside iris bounds)
       if (Math.abs(curGazeX) > 0.3 || Math.abs(curGazeY) > 0.3) {
         [LEFT_EYE, RIGHT_EYE].forEach((eye) => {
           ctx.save();
@@ -300,7 +360,7 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
           ctx.ellipse(eye.x, eye.y, 13, 12, 0, 0, Math.PI * 2);
           ctx.clip();
           ctx.drawImage(
-            headTex,
+            cutout,
             eye.x - 14,
             eye.y - 13,
             28,
@@ -314,10 +374,7 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
         });
       }
 
-      // Real-time lip-sync & eyebrow rig
-      drawLipRig(ctx, headTex, v, curBrowLift);
-
-      // Natural blinking eyelids matched to exact skin tone
+      drawLipRig(ctx, cutout, v, curBrowLift);
       drawEyelid(ctx, LEFT_EYE.x, LEFT_EYE.y, LEFT_EYE.rx, LEFT_EYE.ry, blinkClose, curBrowLift);
       drawEyelid(ctx, RIGHT_EYE.x, RIGHT_EYE.y, RIGHT_EYE.rx, RIGHT_EYE.ry, blinkClose, curBrowLift);
 
@@ -331,19 +388,19 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
   }, [imageReady]);
 
   return (
-    <div className={`relative overflow-hidden bg-black ${className}`}>
+    <div className={`relative select-none ${className}`}>
       <canvas
         ref={canvasRef}
         width={TEX_SIZE}
         height={TEX_SIZE}
         aria-label="MUSAFIR AI Interactive Conversational Portrait"
-        className="h-full w-full object-cover"
+        className="h-full w-full object-contain drop-shadow-[0_24px_48px_rgba(10,26,58,0.18)]"
       />
       {!imageReady && (
         <img
           src="/assets/musafir-avatar.jpg"
           alt="MUSAFIR AI"
-          className="absolute inset-0 h-full w-full object-cover object-top"
+          className="absolute inset-0 h-full w-full object-contain object-top"
         />
       )}
     </div>

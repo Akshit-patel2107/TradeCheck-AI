@@ -397,10 +397,51 @@ def test_end_to_end_trade_os_and_musafir_and_isolation(client):
     assert dec.status_code == 200, dec.text
     assert dec.json()["status"] in {"executed", "approved_manual"}
 
-    # Voice TTS fallback test
-    tts = client.post("/api/v1/musafir/tts", headers=hdr_a, json={"text": "Namaste, checking invoice status.", "language": "en"})
+    # Voice TTS offline-safe check + Real STT audio test + Speech sanitizer check + Context follow-up test
+    tts = client.post("/api/v1/musafir/tts", headers=hdr_a, json={"text": "Hello, checking invoice status.", "language": "en"})
     assert tts.status_code == 200
-    assert tts.json()["mode"] == "web_speech_fallback"
+    if tts.headers.get("content-type", "").startswith("audio/"):
+        assert len(tts.content) > 500
+    else:
+        t_json = tts.json()
+        assert t_json.get("voice_unavailable") is True
+        assert "API_KEY" not in t_json.get("user_message", "")
+
+    from pathlib import Path
+    from app.services.voice_service import sanitize_for_speech
+
+    sanitized = sanitize_for_speech("Traceback (most recent call last): GEMINI_API_KEY HTTP 500 Endpoint unavailable")
+    assert "GEMINI_API_KEY" not in sanitized and "Traceback" not in sanitized and "Endpoint" not in sanitized
+
+    sample_mp3 = Path(__file__).resolve().parents[1] / "scripts" / "voice_samples" / "prabhat_en.mp3"
+    if sample_mp3.exists():
+        stt_res = client.post(
+            "/api/v1/musafir/stt",
+            headers=hdr_a,
+            data={"language": "en"},
+            files={"file": ("prabhat_en.mp3", sample_mp3.read_bytes(), "audio/mpeg")},
+        )
+        assert stt_res.status_code == 200, stt_res.text
+        assert stt_res.json()["transcribed"] is True
+        assert "shipment" in stt_res.json()["text"].lower()
+
+    profit_q = client.post(
+        "/api/v1/musafir/chat",
+        headers=hdr_a,
+        json={"message": "Explain how an exporter can calculate the actual profit from an international shipment", "preferred_language": "en"},
+    )
+    assert profit_q.status_code == 200
+    p_conv = profit_q.json()["conversation_id"]
+    assert "margin" in profit_q.json()["message"]["content"].lower() or "profit" in profit_q.json()["message"]["content"].lower()
+
+    follow_q = client.post(
+        "/api/v1/musafir/chat",
+        headers=hdr_a,
+        json={"conversation_id": p_conv, "message": "Can you explain that in simpler language?", "preferred_language": "en"},
+    )
+    assert follow_q.status_code == 200
+    assert "Put simply:" in follow_q.json()["message"]["content"]
+    assert "profit" in follow_q.json()["message"]["content"].lower()
 
     # Viewer RBAC check: invite viewer into Org A, register viewer, accept invitation, and verify 403/guard
     viewer_inv = client.post(
