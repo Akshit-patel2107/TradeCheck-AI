@@ -1,3 +1,4 @@
+import threading
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.services.seed_rules import seed_initial_metadata
+from app.services.voice_service import warmup_voice_runtime
 
 settings = get_settings()
 
@@ -27,6 +29,8 @@ async def lifespan(app: FastAPI):
         seed_initial_metadata(db)
     finally:
         db.close()
+    if settings.APP_ENV.lower() != "test":
+        threading.Thread(target=warmup_voice_runtime, daemon=True, name="musafir-warmup").start()
     yield
 
 

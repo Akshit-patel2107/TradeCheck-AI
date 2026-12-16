@@ -308,6 +308,175 @@ def _prepare_task_action(db: Session, ctx: OrgContext, query: str) -> Optional[D
     return {"task_id": t.id, "title": t.title, "priority": t.priority}
 
 
+def _detect_conversation_expression(
+    intents: set[str],
+    tool_context: Dict[str, Any],
+    content: str,
+) -> str:
+    low = content.lower()
+    sd = tool_context.get("shipments") or {}
+    rd = tool_context.get("receivables") or {}
+    dd = tool_context.get("documents_and_discrepancies") or {}
+    ov = tool_context.get("business_overview") or {}
+
+    has_risk = (
+        len(sd.get("delayed") or []) > 0
+        or len(rd.get("overdue") or []) > 0
+        or len(dd.get("findings") or []) > 0
+        or (ov.get("delayed_shipments", 0) > 0)
+        or (ov.get("overdue_invoices", 0) > 0)
+        or any(k in low for k in ["overdue", "delayed", "discrepancy", "mismatch", "high-risk", "stuck", "atkyu", "flagged"])
+    )
+    if has_risk:
+        return "serious"
+    if intents & {"incoterms", "gst_calculation", "import_duty", "hs_code", "ebrc", "profitability", "import_workflow"}:
+        return "explanatory"
+    if any(k in low for k in ["good to hear", "ready whenever", "none of your", "no delayed", "bilkul theek", "majama", "created operational task", "all core"]):
+        return "happy"
+    return "attentive"
+
+
+def _build_intelligence_panel(tool_context: Dict[str, Any], intents: set[str]) -> List[Dict[str, Any]]:
+    """
+    Produces structured TradeCheck live cards displayed alongside MUSAFIR while he speaks.
+    Strictly reflects real retrieved records—never invents numbers or alerts.
+    """
+    cards: List[Dict[str, Any]] = []
+
+    if "shipments" in tool_context:
+        sd = tool_context["shipments"]
+        delayed = sd.get("delayed") or []
+        latest = sd.get("latest")
+        metrics = [{"label": "Total Shipments", "value": str(sd.get("total", 0))}]
+        if delayed:
+            metrics.append({"label": "Delayed", "value": str(len(delayed))})
+            metrics.append({"label": "Priority Ref", "value": f"{delayed[0]['ref']} ({delayed[0]['route']})"})
+            tone = "critical"
+        elif latest:
+            metrics.append({"label": "Latest", "value": f"{latest['ref']} · {latest['status'].replace('_', ' ').title()}"})
+            tone = "ok"
+        else:
+            metrics.append({"label": "Status", "value": "No shipments recorded"})
+            tone = "info"
+        cards.append({
+            "kind": "shipments",
+            "title": "Shipment & Port Pulse",
+            "tone": tone,
+            "href": "/app/shipments",
+            "metrics": metrics,
+        })
+
+    if "receivables" in tool_context:
+        rd = tool_context["receivables"]
+        overdue = rd.get("overdue") or []
+        top = rd.get("highest_outstanding_buyer")
+        metrics = [
+            {"label": "Invoices", "value": str(rd.get("total_invoices", 0))},
+            {"label": "Past Due", "value": str(len(overdue))},
+        ]
+        if top:
+            metrics.append({"label": "Top Open", "value": f"{top['buyer']} ({top['outstanding']:,.2f})"})
+        cards.append({
+            "kind": "receivables",
+            "title": "Receivables & eBRC Exposure",
+            "tone": "warn" if overdue else ("ok" if rd.get("total_invoices", 0) > 0 else "info"),
+            "href": "/app/finance",
+            "metrics": metrics,
+        })
+
+    if "documents_and_discrepancies" in tool_context:
+        dd = tool_context["documents_and_discrepancies"]
+        tx = dd.get("transaction")
+        if tx:
+            findings = dd.get("findings") or []
+            missing = dd.get("missing_core_documents") or []
+            cards.append({
+                "kind": "documents",
+                "title": f"Transaction {tx['ref']}",
+                "tone": "critical" if findings else ("warn" if missing else "ok"),
+                "href": f"/app/transactions/{tx['id']}",
+                "metrics": [
+                    {"label": "Risk Level", "value": str(tx["risk_level"]).upper()},
+                    {"label": "Discrepancies", "value": str(len(findings))},
+                    {"label": "Missing Core Docs", "value": str(len(missing))},
+                ],
+            })
+
+    if "profitability" in tool_context and (tool_context["profitability"] or {}).get("transaction_ref"):
+        pf = tool_context["profitability"]
+        cards.append({
+            "kind": "profitability",
+            "title": f"Margin · {pf['transaction_ref']}",
+            "tone": "info",
+            "href": "/app/finance",
+            "metrics": [
+                {"label": "Revenue", "value": f"{pf['currency']} {pf['revenue_original']:,.2f}"},
+                {"label": "Landed Cost", "value": f"INR {pf['total_cost_inr']:,.2f}"},
+                {
+                    "label": "Est. Profit",
+                    "value": f"INR {pf['estimated_profit_inr']:,.2f}" if pf.get("estimated_profit_inr") is not None else "Pending FX rate",
+                },
+            ],
+        })
+
+    if "business_overview" in tool_context and not cards:
+        ov = tool_context["business_overview"]
+        cards.append({
+            "kind": "overview",
+            "title": "Command Centre Snapshot",
+            "tone": "warn" if (ov["delayed_shipments"] or ov["overdue_invoices"]) else "ok",
+            "href": "/app",
+            "metrics": [
+                {"label": "Transactions", "value": str(ov["transactions"])},
+                {"label": "Delayed / Overdue", "value": f"{ov['delayed_shipments']} / {ov['overdue_invoices']}"},
+                {"label": "Approvals", "value": str(ov["pending_approvals"])},
+            ],
+        })
+
+    if not cards and ("gst_calculation" in intents or "import_duty" in intents or "incoterms" in intents):
+        cards.append({
+            "kind": "compliance",
+            "title": "EXIM & Tax Intelligence",
+            "tone": "info",
+            "href": "/app/intelligence",
+            "metrics": [
+                {"label": "Framework", "value": "CBIC / DGFT / UCP 600"},
+                {"label": "Status", "value": "Indicative Guidance Only"},
+            ],
+        })
+
+    return cards[:3]
+
+
+def _pick_natural_opener(style: str, tool_calls_log: List[Dict[str, Any]]) -> Optional[str]:
+    tools = {tc.get("tool") for tc in tool_calls_log}
+    if not tools or tools == {"context_simplification"}:
+        return None
+    if "get_shipments" in tools:
+        return {
+            "en": "One moment, pulling up your shipment details.",
+            "hinglish": "Ek second, aapki shipment details nikaalta hoon.",
+            "gujlish": "Ek minute, tamari shipment details lavu chhu.",
+        }.get(style)
+    if "get_receivables" in tools:
+        return {
+            "en": "Checking your invoices and balances now.",
+            "hinglish": "Bilkul, main abhi check karta hoon.",
+            "gujlish": "Chokkas, hu haal j check karu chhu.",
+        }.get(style)
+    if "get_documents_and_tasks" in tools:
+        return {
+            "en": "Let me pull up your document checks and findings.",
+            "hinglish": "Bilkul, main abhi check karta hoon.",
+            "gujlish": "Chokkas, hu haal j check karu chhu.",
+        }.get(style)
+    return {
+        "en": "Sure, let me check that right away.",
+        "hinglish": "Bilkul, main abhi check karta hoon.",
+        "gujlish": "Chokkas, hu haal j check karu chhu.",
+    }.get(style)
+
+
 def _localize_summary(
     style: str,
     en_text: str,
@@ -366,7 +535,7 @@ def _try_llm_response(
                 url,
                 headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                 json={"contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_content}"}]}]},
-                timeout=18.0,
+                timeout=12.0,
             )
             if r.status_code == 200:
                 txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -387,7 +556,7 @@ def _try_llm_response(
                         {"role": "user", "content": user_content},
                     ],
                 },
-                timeout=18.0,
+                timeout=12.0,
             )
             if r.status_code == 200:
                 txt = r.json()["choices"][0]["message"]["content"].strip()
@@ -539,6 +708,52 @@ def run_musafir_turn(
 
     recent_ctx_blob = " ".join(m["content"].lower() for m in history[-4:])
     is_pure_switch = bool(nlp.explicit_switch_requested) and len(intents) == 0 and bool(prior_msgs)
+    is_pure_greeting = (
+        not is_pure_switch
+        and len(intents) == 0
+        and len(norm_low.split()) <= 6
+        and any(g in norm_low for g in ["hello", "hi musafir", "hey musafir", "hey", "namaste", "kem cho", "kaise ho", "good morning", "good evening"])
+        and norm_low.strip() in {
+            "hello", "hi", "hey", "hello musafir", "hello musafir.", "hi musafir", "hey musafir",
+            "namaste", "namaste musafir", "kem cho", "kaise ho", "good morning", "good evening",
+        }
+    )
+
+    if is_pure_greeting:
+        greeting_reply = _localize_summary(
+            style,
+            "Hey! Good to hear from you. What would you like to explore today?",
+            "नमस्ते! आपसे बात करके अच्छा लगा। बताइए, आज क्या देखना चाहेंगे?",
+            "નમસ્તે! તમારી સાથે વાત કરીને આનંદ થયો. બોલો, આજે શું તપાસવું છે?",
+            "Namaste! Boliye, aaj aapke shipments, invoices ya compliance mein kya check karein?",
+            "Namaste! Bolo, aaje tamara shipments, invoices ke documents ma shu check kariye?",
+        )
+        assistant_msg = MusafirMessage(
+            organisation_id=ctx.organisation.id,
+            conversation_id=conv.id,
+            role="assistant",
+            language=style,
+            content=greeting_reply,
+            input_mode="text",
+            tool_calls_log=[],
+            citations=[],
+            pending_approval_id=None,
+            provider_used="conversational_fastpath",
+        )
+        assistant_msg.tts_language = nlp.tts_language
+        assistant_msg.detected_language = nlp.detected_style
+        assistant_msg.is_code_mixed = nlp.is_code_mixed
+        assistant_msg.response_style = style
+        assistant_msg.explicit_switch = None
+        assistant_msg.expression = "happy"
+        assistant_msg.intelligence_panel = []
+        assistant_msg.ack_text = None
+        db.add(assistant_msg)
+        if len(prev_msgs) <= 1 and conv.title == "New MUSAFIR Session":
+            conv.title = user_text.strip()[:72]
+        db.commit()
+        db.refresh(assistant_msg)
+        return assistant_msg
 
     wants_reminder = ("stage_reminder" in intents) or (
         any(k in norm_low for k in ["send", "prepare", "draft", "reminder", "bhejna", "mokl"])
@@ -903,11 +1118,11 @@ def run_musafir_turn(
             if any(k in norm_low for k in ["how are you", "hello", "hi musafir", "namaste", "hey musafir", "kem cho", "kaise ho"]):
                 parts.append(_localize_summary(
                     style,
-                    "I'm doing well and ready whenever you are. Would you like to check on your shipments, overdue invoices, document discrepancies, or HS duty rules?",
-                    "मैं बिल्कुल ठीक हूँ और आपकी मदद के लिए तैयार हूँ। बताइए, आज शिपमेंट, बकाया इनवॉइस, दस्तावेज़ या HS Code जांचें?",
-                    "હું મજામાં છું અને તમારી મદદ માટે તૈયાર છું. બોલો, આજે શિપમેન્ટ, બાકી ઇન્વૉઇસ કે ડોક્યુમેન્ટ તપાસીએ?",
-                    "Main bilkul theek hoon aur ready hoon! Bataiye, aaj shipments, overdue invoices, GST/HS Code ya documents check karein?",
-                    "Hu ekdam majama chhu! Bolo, aaje shipments, payment status, GST ke document discrepancy check kariye?",
+                    "Hey! Good to hear from you. What would you like to explore today?",
+                    "नमस्ते! आपसे बात करके अच्छा लगा। बताइए, आज क्या देखना चाहेंगे?",
+                    "નમસ્તે! તમારી સાથે વાત કરીને આનંદ થયો. બોલો, આજે શું તપાસવું છે?",
+                    "Namaste! Boliye, aaj aapke shipments, invoices ya compliance mein kya check karein?",
+                    "Namaste! Bolo, aaje tamara shipments, invoices ke documents ma shu check kariye?",
                 ))
             elif any(k in norm_low for k in ["tradecheck", "module", "feature", "can you do", "help", "madad"]):
                 parts.append(_localize_summary(
@@ -947,6 +1162,9 @@ def run_musafir_turn(
     assistant_msg.is_code_mixed = nlp.is_code_mixed
     assistant_msg.response_style = style
     assistant_msg.explicit_switch = nlp.explicit_switch_requested
+    assistant_msg.expression = _detect_conversation_expression(intents, tool_context, llm_answer)
+    assistant_msg.intelligence_panel = _build_intelligence_panel(tool_context, intents)
+    assistant_msg.ack_text = _pick_natural_opener(nlp.tts_language, tool_calls_log) if input_mode == "voice" else None
     db.add(assistant_msg)
     if len(prev_msgs) <= 1 and conv.title == "New MUSAFIR Session":
         conv.title = user_text.strip()[:72]

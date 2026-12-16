@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import type { AvatarState, VisemeFrame } from "@/lib/musafirVoiceRig";
+import type { AvatarExpression, AvatarState, VisemeFrame } from "@/lib/musafirVoiceRig";
 
 interface MusafirAvatarCanvasProps {
   state: AvatarState;
+  expression?: AvatarExpression;
   getViseme: () => VisemeFrame;
   className?: string;
 }
@@ -101,14 +102,16 @@ function buildCutoutCanvas(img: HTMLImageElement): HTMLCanvasElement {
   return off;
 }
 
-export function MusafirAvatarCanvas({ state, getViseme, className = "" }: MusafirAvatarCanvasProps) {
+export function MusafirAvatarCanvas({ state, expression = "attentive", getViseme, className = "" }: MusafirAvatarCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cutoutRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<AvatarState>(state);
+  const expressionRef = useRef<AvatarExpression>(expression);
   const getVisemeRef = useRef(getViseme);
   const [imageReady, setImageReady] = useState(false);
 
   stateRef.current = state;
+  expressionRef.current = expression;
   getVisemeRef.current = getViseme;
 
   useEffect(() => {
@@ -175,9 +178,9 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
     ) => {
       const jawDrop = Math.max(0, Math.min(25, v.aperture * 24));
       const scaleX = 1 + v.spread * 0.095 - v.round * 0.11;
-      const smileLift = v.smile * 2.5;
+      const smileLift = v.smile * 3.1;
 
-      if (Math.abs(browOffset) > 0.25) {
+      if (Math.abs(browOffset) > 0.2) {
         ctx.save();
         ctx.beginPath();
         ctx.ellipse(LEFT_EYE.x + 2, 234, 48, 17, -0.05, 0, Math.PI * 2);
@@ -185,6 +188,19 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
         ctx.clip();
         ctx.drawImage(src, 0, -browOffset, TEX_SIZE, TEX_SIZE);
         ctx.restore();
+      }
+
+      // Subtle zygomatic cheek lift when speaking warmly or smiling
+      if (smileLift > 0.85 || jawDrop > 6) {
+        const cheekLift = Math.min(2.6, smileLift * 0.65 + jawDrop * 0.04);
+        [LEFT_EYE.x - 16, RIGHT_EYE.x + 16].forEach((cx) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(cx, 355, 34, 24, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(src, 0, -cheekLift, TEX_SIZE, TEX_SIZE);
+          ctx.restore();
+        });
       }
 
       if (jawDrop < 0.5 && Math.abs(v.spread - 0.08) < 0.06 && smileLift < 0.4) {
@@ -263,6 +279,7 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       if (!ctx) return;
 
       const curState = stateRef.current;
+      const curExpr = expressionRef.current;
       const v = getVisemeRef.current();
       const t = now * 0.001;
 
@@ -274,13 +291,13 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
         blinkProgress += 0.16;
         if (blinkProgress >= 1) {
           blinkProgress = -1;
-          nextBlinkAt = now + 2800 + (Math.sin(t * 17.3) * 0.5 + 0.5) * 3200;
+          nextBlinkAt = now + 2600 + (Math.sin(t * 17.3) * 0.5 + 0.5) * 3000;
         } else {
           blinkClose = Math.sin(blinkProgress * Math.PI);
         }
       }
 
-      let targetBreath = Math.sin(t * 1.45) * 1.3;
+      let targetBreath = Math.sin(t * 1.45) * 1.35;
       let targetNod = 0;
       let targetTilt = 0;
       let targetBrow = 0;
@@ -288,28 +305,35 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       let targetGy = 0;
 
       if (curState === "idle") {
-        targetNod = Math.sin(t * 0.9) * 1.1;
-        targetTilt = Math.sin(t * 0.55) * 0.008;
-        targetBrow = Math.sin(t * 0.7) * 0.6;
+        targetNod = Math.sin(t * 0.88) * 1.15;
+        targetTilt = Math.sin(t * 0.52) * 0.009;
+        targetBrow = Math.sin(t * 0.68) * 0.7 + (v.browBias || 0) * 1.1;
+        // Subtle natural gaze adjustments every few seconds so idle avatar never looks frozen
+        targetGx = Math.sin(t * 0.42) * 0.85;
+        targetGy = Math.cos(t * 0.35) * 0.45;
       } else if (curState === "listening") {
-        targetNod = 2.4 + Math.sin(t * 1.8) * 1.1;
-        targetTilt = -0.022;
-        targetBrow = 2.6;
+        // Attentive slight forward nod & engaged brow
+        targetNod = 2.5 + Math.sin(t * 1.85) * 1.15;
+        targetTilt = -0.022 + Math.sin(t * 0.9) * 0.004;
+        targetBrow = 2.7 + Math.sin(t * 1.4) * 0.4;
       } else if (curState === "thinking") {
-        targetNod = -1.6;
+        targetNod = -1.4;
         targetTilt = 0.016;
-        targetBrow = -1.1;
-        targetGx = Math.sin(t * 2.1) * 1.8;
-        targetGy = -1.8;
+        targetBrow = -1.2;
+        targetGx = Math.sin(t * 2.1) * 1.7;
+        targetGy = -1.6;
       } else if (curState === "speaking") {
         const cadence = v.energy;
-        targetNod = cadence * 4.5 * Math.sin(t * 3.4) + cadence * 1.4;
-        targetTilt = Math.sin(t * 1.2) * 0.018 * (0.45 + cadence * 0.85);
-        targetBrow = cadence * 3.2;
+        const speedMul = curExpr === "serious" ? 2.4 : curExpr === "explanatory" ? 2.8 : 3.4;
+        const nodAmp = curExpr === "serious" ? 3.2 : 4.5;
+        targetNod = cadence * nodAmp * Math.sin(t * speedMul) + cadence * (curExpr === "serious" ? 0.8 : 1.5);
+        targetTilt = Math.sin(t * 1.18) * (curExpr === "explanatory" ? 0.022 : 0.017) * (0.45 + cadence * 0.85);
+        targetBrow = cadence * (curExpr === "serious" ? 1.4 : 3.3) + (v.browBias || 0) * 2.1;
+        targetGx = Math.sin(t * 0.75) * 0.45;
       } else if (curState === "success") {
         targetNod = 3.2;
         targetTilt = 0.01;
-        targetBrow = 2.2;
+        targetBrow = 2.5;
       } else if (curState === "interrupted") {
         targetNod = -2.2;
         targetTilt = 0.004;

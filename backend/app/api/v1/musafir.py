@@ -123,6 +123,8 @@ def _serialize_message(reply: MusafirMessage):
         "citations": reply.citations or [],
         "pending_approval_id": reply.pending_approval_id,
         "provider_used": reply.provider_used,
+        "expression": getattr(reply, "expression", "attentive"),
+        "intelligence_panel": getattr(reply, "intelligence_panel", []),
         "created_at": reply.created_at.isoformat() if reply.created_at else None,
     }
 
@@ -238,12 +240,13 @@ async def musafir_realtime_ws(websocket: WebSocket):
                 await websocket.send_json({"type": "state", "state": "interrupted"})
                 continue
 
-            if msg_type == "turn":
+            if msg_type in {"turn", "audio_turn"}:
                 if active_task and not active_task.done():
                     active_task.cancel()
 
-                async def _process_turn(turn_payload: dict):
+                async def _process_turn(turn_payload: dict, is_audio: bool = False):
                     db = SessionLocal()
+                    synth_tasks: list[asyncio.Task] = []
                     try:
                         await websocket.send_json({"type": "state", "state": "processing"})
                         conv_id = turn_payload.get("conversation_id")
@@ -253,7 +256,31 @@ async def musafir_realtime_ws(websocket: WebSocket):
                         voice_lang = turn_payload.get("voice_language", "auto")
                         if voice_lang not in {"auto", "en", "hi", "gu", "hinglish", "gujlish"}:
                             voice_lang = "auto"
-                        text_in = (turn_payload.get("message") or "").strip()
+
+                        if is_audio:
+                            raw_b64 = turn_payload.get("audio_b64") or ""
+                            try:
+                                audio_bytes = base64.b64decode(raw_b64)
+                            except Exception:
+                                audio_bytes = b""
+                            stt = await asyncio.to_thread(
+                                transcribe_audio_bytes,
+                                audio_bytes,
+                                "speech.webm",
+                                turn_payload.get("mime_type") or "audio/webm",
+                                pref_lang,
+                            )
+                            if not stt.get("transcribed") or not stt.get("text"):
+                                await websocket.send_json({
+                                    "type": "stt_notice",
+                                    "user_message": stt.get("user_message") or "I didn't catch that clearly. Could you say it again?",
+                                })
+                                return
+                            text_in = stt["text"].strip()
+                            await websocket.send_json({"type": "transcript", "text": text_in})
+                        else:
+                            text_in = (turn_payload.get("message") or "").strip()
+
                         if not text_in:
                             return
 
@@ -279,11 +306,12 @@ async def musafir_realtime_ws(websocket: WebSocket):
                             ctx=ctx,
                             conv=conv,
                             user_text=text_in,
-                            input_mode=turn_payload.get("input_mode", "voice"),
+                            input_mode="voice" if (is_audio or turn_payload.get("input_mode") == "voice") else "text",
                             requested_lang=pref_lang,
                             voice_language=voice_lang,
                         )
                         tts_lang = getattr(reply, "tts_language", None) or reply.language
+                        expr = getattr(reply, "expression", "attentive")
 
                         await websocket.send_json({
                             "type": "turn_result",
@@ -294,28 +322,42 @@ async def musafir_realtime_ws(websocket: WebSocket):
 
                         if turn_payload.get("speak", True):
                             sentences = split_speech_sentences(reply.content, language=tts_lang)  # type: ignore[arg-type]
+                            ack_text = getattr(reply, "ack_text", None)
+                            if ack_text and sentences and not sentences[0].lower().startswith(ack_text[:12].lower()):
+                                sentences = [ack_text, *sentences]
                             total = len(sentences)
-                            # Stream sentences sequentially on CPU so Sentence 0 renders uncontended (~1s)
-                            # and plays immediately without ONNX thread-pool contention, halting on interrupt.
-                            for idx, sentence in enumerate(sentences):
-                                synth = await asyncio.to_thread(synthesize_speech, sentence, tts_lang)  # type: ignore[arg-type]
-                                await websocket.send_json({
-                                    "type": "speech_chunk",
-                                    "index": idx,
-                                    "total": total,
-                                    "text": sentence,
-                                    "provider": synth.provider,
-                                    "audio_b64": base64.b64encode(synth.audio_bytes).decode("ascii") if synth.audio_bytes else None,
-                                    "content_type": synth.content_type,
-                                    "voice_unavailable": synth.voice_unavailable,
-                                    "user_notice": synth.user_notice,
-                                })
+                            if total > 0:
+                                # Synthesize Sentence 0 immediately uncontended (usually <5ms if cached opener),
+                                # then look-ahead prefetch Sentence 1..N while Sentence 0 plays on client.
+                                first_synth = await asyncio.to_thread(synthesize_speech, sentences[0], tts_lang)  # type: ignore[arg-type]
+                                synth_tasks = [
+                                    asyncio.create_task(asyncio.to_thread(synthesize_speech, s, tts_lang))  # type: ignore[arg-type]
+                                    for s in sentences[1:]
+                                ]
+                                for idx in range(total):
+                                    synth = first_synth if idx == 0 else await synth_tasks[idx - 1]
+                                    await websocket.send_json({
+                                        "type": "speech_chunk",
+                                        "index": idx,
+                                        "total": total,
+                                        "text": sentences[idx],
+                                        "expression": expr,
+                                        "latency_ms": getattr(synth, "latency_ms", 0),
+                                        "provider": synth.provider,
+                                        "audio_b64": base64.b64encode(synth.audio_bytes).decode("ascii") if synth.audio_bytes else None,
+                                        "content_type": synth.content_type,
+                                        "voice_unavailable": synth.voice_unavailable,
+                                        "user_notice": synth.user_notice,
+                                    })
                     except asyncio.CancelledError:
+                        for t in synth_tasks:
+                            if not t.done():
+                                t.cancel()
                         return
                     finally:
                         db.close()
 
-                active_task = asyncio.create_task(_process_turn(msg))
+                active_task = asyncio.create_task(_process_turn(msg, is_audio=(msg_type == "audio_turn")))
     except WebSocketDisconnect:
         if active_task and not active_task.done():
             active_task.cancel()

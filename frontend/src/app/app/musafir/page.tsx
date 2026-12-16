@@ -27,11 +27,20 @@ import { MusafirAvatarCanvas } from "@/components/musafir/MusafirAvatarCanvas";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
+  AvatarExpression,
   AvatarState,
   BargeInMonitor,
   LipSyncDriver,
   MicRecorderSession,
 } from "@/lib/musafirVoiceRig";
+
+interface IntelligenceCard {
+  kind: string;
+  title: string;
+  tone: "ok" | "warn" | "critical" | "info";
+  href: string;
+  metrics: { label: string; value: string }[];
+}
 
 type LangCode = "auto" | "en" | "hi" | "gu" | "hinglish" | "gujlish";
 type VoiceLangPref = "auto" | "en" | "hi" | "gu";
@@ -123,6 +132,8 @@ export default function MusafirStudioPage() {
   const [input, setInput] = useState("");
   const [liveUserUtterance, setLiveUserUtterance] = useState("");
   const [avatarState, setAvatarState] = useState<AvatarState>("idle");
+  const [expression, setExpression] = useState<AvatarExpression>("attentive");
+  const [intelligenceCards, setIntelligenceCards] = useState<IntelligenceCard[]>([]);
   const [micVolume, setMicVolume] = useState(0);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [continuousMode, setContinuousMode] = useState(false);
@@ -147,6 +158,7 @@ export default function MusafirStudioPage() {
   const languageRef = useRef(language);
   const voiceLanguageRef = useRef(voiceLanguage);
   const autoSpeakRef = useRef(autoSpeak);
+  const expressionRef = useRef(expression);
   const selectedConvIdRef = useRef(selectedConvId);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -154,6 +166,7 @@ export default function MusafirStudioPage() {
   languageRef.current = language;
   voiceLanguageRef.current = voiceLanguage;
   autoSpeakRef.current = autoSpeak;
+  expressionRef.current = expression;
   selectedConvIdRef.current = selectedConvId;
 
   const { data: statusInfo } = useQuery<any>({
@@ -192,9 +205,9 @@ export default function MusafirStudioPage() {
 
   const getViseme = useCallback(() => {
     if (!lipSyncRef.current) {
-      return { aperture: 0, spread: 0.08, round: 0, energy: 0, smile: 0.18 };
+      return { aperture: 0, spread: 0.08, round: 0, energy: 0, smile: 0.18, browBias: 0.1 };
     }
-    return lipSyncRef.current.sample(avatarState);
+    return lipSyncRef.current.sample(avatarState, expressionRef.current);
   }, [avatarState]);
 
   const stopSpeechOutput = useCallback((markInterrupted = false) => {
@@ -385,6 +398,11 @@ export default function MusafirStudioPage() {
         } else if (data.type === "state") {
           if (data.state === "processing") setAvatarState("thinking");
           else if (data.state === "interrupted") setAvatarState("interrupted");
+        } else if (data.type === "transcript") {
+          if (data.text) setLiveUserUtterance(data.text);
+        } else if (data.type === "stt_notice") {
+          setAvatarState("idle");
+          setFriendlyNotice(data.user_message || "I didn't catch that clearly. Could you say it again?");
         } else if (data.type === "turn_result") {
           if (data.conversation_id && data.conversation_id !== selectedConvIdRef.current) {
             setSelectedConvId(data.conversation_id);
@@ -394,6 +412,12 @@ export default function MusafirStudioPage() {
               LANG_BADGE_NAMES[data.message.detected_language || data.message.language] ||
                 data.message.language
             );
+          }
+          if (data.message?.expression) {
+            setExpression(data.message.expression as AvatarExpression);
+          }
+          if (Array.isArray(data.message?.intelligence_panel)) {
+            setIntelligenceCards(data.message.intelligence_panel);
           }
           if (data.message?.explicit_switch) {
             setLanguage(data.message.explicit_switch as LangCode);
@@ -405,6 +429,9 @@ export default function MusafirStudioPage() {
             setAvatarState("idle");
           }
         } else if (data.type === "speech_chunk") {
+          if (data.expression) {
+            setExpression(data.expression as AvatarExpression);
+          }
           if (autoSpeakRef.current) {
             void enqueueSpeech([], languageRef.current, [
               {
@@ -490,6 +517,12 @@ export default function MusafirStudioPage() {
               res.message.language
           );
         }
+        if (res?.message?.expression) {
+          setExpression(res.message.expression as AvatarExpression);
+        }
+        if (Array.isArray(res?.message?.intelligence_panel)) {
+          setIntelligenceCards(res.message.intelligence_panel);
+        }
         if (res?.message?.explicit_switch) {
           setLanguage(res.message.explicit_switch as LangCode);
         }
@@ -525,6 +558,26 @@ export default function MusafirStudioPage() {
       setAvatarState("thinking");
       setMicVolume(0);
       try {
+        // Fast path: stream audio directly over the active persistent WebSocket (saves HTTP /stt round-trip)
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          const buf = new Uint8Array(await audioBlob.arrayBuffer());
+          let bin = "";
+          for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+          wsRef.current.send(
+            JSON.stringify({
+              type: "audio_turn",
+              conversation_id: selectedConvIdRef.current,
+              audio_b64: btoa(bin),
+              mime_type: audioBlob.type || "audio/webm",
+              preferred_language: languageRef.current,
+              voice_language: voiceLanguageRef.current,
+              context_transaction_id: contextTxId || null,
+              speak: autoSpeakRef.current,
+            })
+          );
+          return;
+        }
+
         const form = new FormData();
         form.append("file", audioBlob, "speech.webm");
         form.append("language", languageRef.current);
@@ -562,7 +615,7 @@ export default function MusafirStudioPage() {
         setFriendlyNotice("I'm having trouble connecting to transcribe your voice. You can type your message below.");
       }
     },
-    [sendTurn]
+    [sendTurn, contextTxId]
   );
 
   const startMicRecording = useCallback(
@@ -618,6 +671,9 @@ export default function MusafirStudioPage() {
     stopSpeechOutput(false);
     micSessionRef.current?.cancel();
     setLiveUserUtterance("");
+    setIntelligenceCards([]);
+    setDetectedStyleLabel(null);
+    setExpression("attentive");
     try {
       const conv = await apiFetch<any>("/musafir/conversations", {
         method: "POST",
@@ -861,10 +917,62 @@ export default function MusafirStudioPage() {
 
           <MusafirAvatarCanvas
             state={avatarState}
+            expression={expression}
             getViseme={getViseme}
             className="relative h-[58dvh] w-[58dvh] min-h-[300px] min-w-[300px] max-h-[820px] max-w-[820px] sm:h-[68dvh] sm:w-[68dvh] lg:h-[74dvh] lg:w-[74dvh]"
           />
         </div>
+
+        {/* LIVE TRADECHECK INTELLIGENCE PANEL (SURFACES REAL SHIPMENT / INVOICE / DOC DATA WHILE SPEAKING) */}
+        {intelligenceCards.length > 0 && (
+          <aside
+            aria-label="Live TradeCheck Intelligence Panel"
+            className="pointer-events-auto absolute inset-x-3 top-2 z-20 mx-auto max-w-md space-y-1.5 rounded-2xl border border-white/85 bg-white/92 p-2.5 shadow-lg backdrop-blur-xl md:inset-x-auto md:right-5 md:top-4 md:mx-0 md:w-72 md:space-y-2 md:p-3 lg:w-80"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A1A3A]">
+                Live TradeCheck Pulse
+              </span>
+              <button
+                type="button"
+                onClick={() => setIntelligenceCards([])}
+                aria-label="Hide intelligence panel"
+                className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="max-h-[118px] space-y-1.5 overflow-y-auto md:max-h-[42dvh] md:space-y-2">
+              {intelligenceCards.map((card, cIdx) => {
+                const badgeCls =
+                  card.tone === "critical"
+                    ? "border-red-200 bg-red-50/70"
+                    : card.tone === "warn"
+                      ? "border-amber-200 bg-amber-50/70"
+                      : card.tone === "ok"
+                        ? "border-emerald-200 bg-emerald-50/60"
+                        : "border-slate-200 bg-[#F8F7F4]";
+                return (
+                  <Link
+                    key={`${card.kind}-${cIdx}`}
+                    href={card.href}
+                    className={`block rounded-xl border p-2 transition-colors hover:border-[#14B8A6] md:p-2.5 ${badgeCls}`}
+                  >
+                    <div className="text-xs font-bold text-[#0A1A3A]">{card.title}</div>
+                    <div className="mt-1 grid grid-cols-1 gap-0.5 md:mt-1.5 md:gap-1">
+                      {card.metrics.map((m, mIdx) => (
+                        <div key={mIdx} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="shrink-0 text-slate-500">{m.label}</span>
+                          <span className="min-w-0 truncate font-mono font-semibold text-[#0A1A3A]">{m.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </aside>
+        )}
 
         {/* FLOATING LIVE CAPTION + CONFIRMATION STRIP ABOVE DOCK (DOES NOT COVER FACE) */}
         <div className="relative z-20 mb-2.5 flex w-full max-w-2xl flex-col items-center px-3 sm:px-4">

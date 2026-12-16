@@ -7,12 +7,15 @@ export type AvatarState =
   | "interrupted"
   | "error";
 
+export type AvatarExpression = "attentive" | "happy" | "serious" | "explanatory";
+
 export interface VisemeFrame {
   aperture: number; // 0..1 jaw open
   spread: number; // -0.5..0.8 horizontal lip shape (- rounded, + wide/smile)
   round: number; // 0..1 O/U lip rounding
   energy: number; // 0..1 vocal energy for head cadence
   smile: number; // 0..1 natural expression smile
+  browBias: number; // -1..+1 emotional brow tone (serious vs happy/explanatory)
 }
 
 const ZERO_VISEME: VisemeFrame = {
@@ -20,7 +23,8 @@ const ZERO_VISEME: VisemeFrame = {
   spread: 0.08,
   round: 0,
   energy: 0,
-  smile: 0.14,
+  smile: 0.18,
+  browBias: 0.1,
 };
 
 /**
@@ -74,21 +78,36 @@ export class LipSyncDriver {
     this.active = false;
   }
 
-  sample(state: AvatarState): VisemeFrame {
+  sample(state: AvatarState, expression: AvatarExpression = "attentive"): VisemeFrame {
     let targetA = 0;
     let targetS = 0.08;
     let targetR = 0;
     let targetE = 0;
-    const targetSmile =
+
+    let targetSmile =
       state === "success"
-        ? 0.44
+        ? 0.46
         : state === "idle"
           ? 0.24
           : state === "listening"
-            ? 0.16
+            ? 0.18
             : state === "thinking"
               ? 0.04
-              : 0.12;
+              : 0.16;
+    let targetBrowBias = state === "listening" ? 0.35 : state === "thinking" ? -0.18 : 0.1;
+
+    if (state === "speaking" || state === "idle") {
+      if (expression === "happy") {
+        targetSmile = state === "speaking" ? 0.38 : 0.32;
+        targetBrowBias = 0.42;
+      } else if (expression === "serious") {
+        targetSmile = 0.02;
+        targetBrowBias = -0.45;
+      } else if (expression === "explanatory") {
+        targetSmile = 0.14;
+        targetBrowBias = 0.32;
+      }
+    }
 
     if (
       state === "speaking" &&
@@ -148,6 +167,7 @@ export class LipSyncDriver {
     this.current.round += (targetR - this.current.round) * 0.38;
     this.current.energy += (targetE - this.current.energy) * 0.28;
     this.current.smile += (targetSmile - this.current.smile) * 0.1;
+    this.current.browBias += (targetBrowBias - this.current.browBias) * 0.08;
 
     return this.current;
   }
@@ -271,16 +291,18 @@ export class MicRecorderSession {
         cb.onVolume(level);
 
         const now = performance.now();
-        if (rms > 0.025) {
+        if (rms > 0.024) {
           if (!this.speechDetectedAt) this.speechDetectedAt = now;
           this.lastLoudAt = now;
         }
 
+        // Fast 380ms end-of-speech turnaround once real voice utterance has lasted >= 350ms
         if (
           autoStopOnSilence &&
           this.speechDetectedAt > 0 &&
-          now - this.lastLoudAt > 1250 &&
-          now - this.startedAt > 850
+          now - this.speechDetectedAt > 350 &&
+          now - this.lastLoudAt > 380 &&
+          now - this.startedAt > 520
         ) {
           this.stopAndEmit();
           return;
