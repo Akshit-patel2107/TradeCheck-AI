@@ -20,7 +20,7 @@ from app.core.config import get_settings
 logger = logging.getLogger("tradecheck.voice")
 settings = get_settings()
 
-LangCode = Literal["en", "hi", "gu"]
+LangCode = Literal["en", "hi", "gu", "hinglish", "gujlish", "mixed", "auto"]
 
 # Centralized voice configuration — tested across multiple neural male baritones on this host
 VOICE_CONFIG: Dict[str, Any] = {
@@ -58,11 +58,15 @@ VOICE_CONFIG: Dict[str, Any] = {
             "en": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-3Hz"},
             "hi": {"voice": "hi-IN-MadhurNeural", "rate": "-2%", "pitch": "-2Hz"},
             "gu": {"voice": "gu-IN-NiranjanNeural", "rate": "-2%", "pitch": "-2Hz"},
+            "hinglish": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-2Hz"},
+            "gujlish": {"voice": "en-IN-PrabhatNeural", "rate": "-2%", "pitch": "-2Hz"},
         },
         "secondary": {
             "en": {"voice": "en-US-BrianMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
             "hi": {"voice": "en-US-AndrewMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
             "gu": {"voice": "en-IN-PrabhatNeural", "rate": "-2%", "pitch": "-2Hz"},
+            "hinglish": {"voice": "en-US-AndrewMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
+            "gujlish": {"voice": "en-US-AndrewMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
         },
     },
     "stt": {
@@ -165,7 +169,7 @@ def sanitize_for_speech(text: str, language: LangCode = "en") -> str:
     s = re.sub(r"\bINR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 rupees", s)
     s = re.sub(r"\bEUR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 euros", s)
     s = re.sub(r"\beBRC\b", "e B R C", s)
-    if language == "en":
+    if language in {"en", "hinglish", "gujlish", "auto", "mixed"}:
         s = re.sub(r"\bMUSAFIR\b|\bMusafir\b", "Musaafir", s)
     s = s.replace("->", " to ").replace("_", " ")
     s = re.sub(r"\s+", " ", s).strip()
@@ -231,7 +235,7 @@ def get_voice_status() -> Dict[str, Any]:
         "assistant": "MUSAFIR AI",
         "avatar_asset": "/assets/musafir-avatar.jpg",
         "rig_mode": "photoreal_landmark_canvas",
-        "supported_languages": ["en", "hi", "gu"],
+        "supported_languages": ["auto", "en", "hi", "gu", "hinglish", "gujlish", "mixed"],
         "llm_provider": active_llm,
         "tts_provider": active_tts,
         "stt_provider": active_stt,
@@ -371,11 +375,34 @@ def synthesize_speech(text: str, language: LangCode = "en") -> VoiceSynthesisRes
         except Exception as exc:
             logger.warning("OpenAI TTS error: %s", type(exc).__name__)
 
-    # Local offline neural voice (English & Hindi: zero network latency spikes, consistent baritone)
-    if language in VOICE_CONFIG["kokoro_local"]["voices"]:
-        wav_bytes = _synthesize_kokoro(spoken_text, language)
+    # Hinglish & Gujlish prefer Indian-accent neural voice for natural mixed pronunciation, falling back locally if offline
+    if language in {"hinglish", "gujlish", "mixed"}:
+        edge_mixed = _synthesize_edge_sync(spoken_text, language)
+        if edge_mixed:
+            audio_bytes, voice_id = edge_mixed
+            return VoiceSynthesisResult(
+                ok=True,
+                provider=f"edge_neural:{voice_id}",
+                content_type="audio/mpeg",
+                audio_bytes=audio_bytes,
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+            )
+        wav_bytes = _synthesize_kokoro(spoken_text, "en")
         if wav_bytes:
-            v_id = VOICE_CONFIG["kokoro_local"]["voices"][language]["voice"]
+            return VoiceSynthesisResult(
+                ok=True,
+                provider="kokoro_local:bm_daniel",
+                content_type="audio/wav",
+                audio_bytes=wav_bytes,
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+            )
+
+    # Local offline neural voice (English & Hindi: zero network latency spikes, consistent baritone)
+    kokoro_key: LangCode = "en" if language == "auto" else language
+    if kokoro_key in VOICE_CONFIG["kokoro_local"]["voices"]:
+        wav_bytes = _synthesize_kokoro(spoken_text, kokoro_key)
+        if wav_bytes:
+            v_id = VOICE_CONFIG["kokoro_local"]["voices"][kokoro_key]["voice"]
             return VoiceSynthesisResult(
                 ok=True,
                 provider=f"kokoro_local:{v_id}",
@@ -471,6 +498,7 @@ def transcribe_audio_bytes(
             }
 
         model = _get_whisper_model()
+        # In Auto, Hinglish, or Gujlish mode allow Whisper auto-detection rather than forcing one script
         lang_hint = language if language in {"en", "hi", "gu"} else None
         segments, info = model.transcribe(
             pcm,

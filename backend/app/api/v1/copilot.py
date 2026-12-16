@@ -25,7 +25,7 @@ def ask_copilot(
     if not tx:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found.")
 
-    result = query_transaction_copilot(db, tx, payload.question)
+    result = query_transaction_copilot(db, tx, payload.question, preferred_language=payload.preferred_language)
     record_audit_log(
         db,
         organisation_id=ctx.organisation.id,

@@ -27,21 +27,22 @@ settings = get_settings()
 
 class ConversationCreate(BaseModel):
     title: Optional[str] = "New MUSAFIR Session"
-    preferred_language: str = Field(default="en", pattern="^(en|hi|gu)$")
+    preferred_language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
     context_transaction_id: Optional[str] = None
 
 
 class ChatTurnRequest(BaseModel):
     conversation_id: Optional[str] = None
     message: str = Field(min_length=1, max_length=4000)
-    preferred_language: str = Field(default="en", pattern="^(en|hi|gu)$")
+    preferred_language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
+    voice_language: Optional[str] = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish)$")
     input_mode: str = Field(default="text", pattern="^(text|voice)$")
     context_transaction_id: Optional[str] = None
 
 
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
-    language: str = Field(default="en", pattern="^(en|hi|gu)$")
+    language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
 
 
 @router.get("/status")
@@ -113,6 +114,10 @@ def _serialize_message(reply: MusafirMessage):
         "id": reply.id,
         "role": reply.role,
         "language": reply.language,
+        "detected_language": getattr(reply, "detected_language", reply.language),
+        "tts_language": getattr(reply, "tts_language", reply.language),
+        "is_code_mixed": getattr(reply, "is_code_mixed", reply.language in ("hinglish", "gujlish", "mixed")),
+        "explicit_switch": getattr(reply, "explicit_switch", None),
         "content": reply.content,
         "tool_calls_log": reply.tool_calls_log or [],
         "citations": reply.citations or [],
@@ -148,11 +153,14 @@ def musafir_chat(payload: ChatTurnRequest, ctx: OrgContext = Depends(get_org_con
         user_text=payload.message,
         input_mode=payload.input_mode,
         requested_lang=payload.preferred_language,
+        voice_language=payload.voice_language,
     )
+    tts_lang = getattr(reply, "tts_language", None) or reply.language
     return {
         "conversation_id": conv.id,
+        "preferred_language": conv.preferred_language,
         "message": _serialize_message(reply),
-        "speech_sentences": split_speech_sentences(reply.content, language=reply.language),  # type: ignore[arg-type]
+        "speech_sentences": split_speech_sentences(reply.content, language=tts_lang),  # type: ignore[arg-type]
     }
 
 
@@ -239,9 +247,12 @@ async def musafir_realtime_ws(websocket: WebSocket):
                     try:
                         await websocket.send_json({"type": "state", "state": "processing"})
                         conv_id = turn_payload.get("conversation_id")
-                        pref_lang = turn_payload.get("preferred_language", "en")
-                        if pref_lang not in {"en", "hi", "gu"}:
-                            pref_lang = "en"
+                        pref_lang = turn_payload.get("preferred_language", "auto")
+                        if pref_lang not in {"auto", "en", "hi", "gu", "hinglish", "gujlish", "mixed"}:
+                            pref_lang = "auto"
+                        voice_lang = turn_payload.get("voice_language", "auto")
+                        if voice_lang not in {"auto", "en", "hi", "gu", "hinglish", "gujlish"}:
+                            voice_lang = "auto"
                         text_in = (turn_payload.get("message") or "").strip()
                         if not text_in:
                             return
@@ -270,21 +281,24 @@ async def musafir_realtime_ws(websocket: WebSocket):
                             user_text=text_in,
                             input_mode=turn_payload.get("input_mode", "voice"),
                             requested_lang=pref_lang,
+                            voice_language=voice_lang,
                         )
+                        tts_lang = getattr(reply, "tts_language", None) or reply.language
 
                         await websocket.send_json({
                             "type": "turn_result",
                             "conversation_id": conv.id,
+                            "preferred_language": conv.preferred_language,
                             "message": _serialize_message(reply),
                         })
 
                         if turn_payload.get("speak", True):
-                            sentences = split_speech_sentences(reply.content, language=reply.language)  # type: ignore[arg-type]
+                            sentences = split_speech_sentences(reply.content, language=tts_lang)  # type: ignore[arg-type]
                             total = len(sentences)
                             # Stream sentences sequentially on CPU so Sentence 0 renders uncontended (~1s)
                             # and plays immediately without ONNX thread-pool contention, halting on interrupt.
                             for idx, sentence in enumerate(sentences):
-                                synth = await asyncio.to_thread(synthesize_speech, sentence, reply.language)  # type: ignore[arg-type]
+                                synth = await asyncio.to_thread(synthesize_speech, sentence, tts_lang)  # type: ignore[arg-type]
                                 await websocket.send_json({
                                     "type": "speech_chunk",
                                     "index": idx,

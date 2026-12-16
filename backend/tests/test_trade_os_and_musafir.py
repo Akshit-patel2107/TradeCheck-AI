@@ -295,7 +295,7 @@ def test_end_to_end_trade_os_and_musafir_and_isolation(client):
     assert st.json()["avatar_asset"] == "/assets/musafir-avatar.jpg"
     assert st.json()["rig_mode"] == "photoreal_landmark_canvas"
     assert st.json()["streaming_transport"] == "websocket_parallel_sentence_pipeline"
-    assert set(st.json()["supported_languages"]) == {"en", "hi", "gu"}
+    assert {"auto", "en", "hi", "gu", "hinglish", "gujlish", "mixed"}.issubset(set(st.json()["supported_languages"]))
 
     # Executive daily briefing & trade concept understanding
     brief = client.post(

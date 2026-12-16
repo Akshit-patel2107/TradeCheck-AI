@@ -33,15 +33,42 @@ import {
   MicRecorderSession,
 } from "@/lib/musafirVoiceRig";
 
-type LangCode = "en" | "hi" | "gu";
+type LangCode = "auto" | "en" | "hi" | "gu" | "hinglish" | "gujlish";
+type VoiceLangPref = "auto" | "en" | "hi" | "gu";
 
-const LANG_OPTIONS: { code: LangCode; label: string }[] = [
-  { code: "en", label: "English" },
-  { code: "hi", label: "हिन्दी" },
-  { code: "gu", label: "ગુજરાતી" },
+const LANG_OPTIONS: { code: LangCode; label: string; hint: string }[] = [
+  { code: "auto", label: "Auto Detect", hint: "Default · detects EN, हिंदी, ગુજરાતી, Hinglish & Gujlish" },
+  { code: "en", label: "English", hint: "Always respond in English" },
+  { code: "hi", label: "हिंदी", hint: "हमेशा हिंदी (देवनागरी) में उत्तर" },
+  { code: "gu", label: "ગુજરાતી", hint: "હંમેશા ગુજરાતીમાં જવાબ" },
+  { code: "hinglish", label: "Hinglish", hint: "Hindi in Roman script (mixed style)" },
+  { code: "gujlish", label: "Gujlish", hint: "Gujarati in Roman script (mixed style)" },
 ];
 
+const VOICE_LANG_OPTIONS: { code: VoiceLangPref; label: string }[] = [
+  { code: "auto", label: "Follow my language / mixed style" },
+  { code: "en", label: "Always speak in English" },
+  { code: "hi", label: "Always speak in Hindi" },
+  { code: "gu", label: "Always speak in Gujarati" },
+];
+
+const LANG_BADGE_NAMES: Record<string, string> = {
+  auto: "Auto Detect",
+  en: "English",
+  hi: "हिंदी",
+  gu: "ગુજરાતી",
+  hinglish: "Hinglish",
+  gujlish: "Gujlish",
+  mixed: "Code-Mixed",
+};
+
 const QUICK_PROMPTS: Record<LangCode, string[]> = {
+  auto: [
+    "Mera shipment abhi tak port pe kyu nahi aaya?",
+    "Aa invoice ma GST calculation sachu che?",
+    "મારું shipment customs માં અટક્યું છે.",
+    "Where is my latest shipment?",
+  ],
   en: [
     "Where is my latest shipment?",
     "Show me overdue invoices",
@@ -51,14 +78,26 @@ const QUICK_PROMPTS: Record<LangCode, string[]> = {
   hi: [
     "मेरा ताज़ा शिपमेंट कहाँ पहुँचा?",
     "बकाया इनवॉइस दिखाएं",
-    "एक्सपोर्ट मुनाफा कैसे निकालें?",
+    "मुझे HS code और import duty जांचनी है",
     "मेरे ट्रेड का आज का अपडेट दें",
   ],
   gu: [
-    "મારું લેટેસ્ટ શિપમેન્ટ ક્યાં છે?",
+    "મારું shipment customs માં અટક્યું છે.",
+    "આ supplier genuine છે કે નહીં?",
     "બાકી ઇન્વૉઇસ બતાવો",
-    "એક્સપોર્ટ નફો કેવી રીતે ગણવો?",
     "મારા ટ્રેડનો આજનો અપડેટ આપો",
+  ],
+  hinglish: [
+    "Mera shipment abhi tak port pe kyu nahi aaya?",
+    "Mujhe HS code aur import duty check karni hai.",
+    "Can you check karo ki mera payment release hua ya nahi?",
+    "Bhai, iska customs clearance complete hua ke nahi?",
+  ],
+  gujlish: [
+    "Aa invoice ma GST calculation sachu che?",
+    "Mare China mathi India ma goods import karva che.",
+    "Maru payment release thayu ke baaki chhe?",
+    "Mara trade no aaj no update aapo.",
   ],
 };
 
@@ -75,7 +114,10 @@ export default function MusafirStudioPage() {
   const { activeOrg, organisations, switchOrganisation } = useAuth();
   const qc = useQueryClient();
 
-  const [language, setLanguage] = useState<LangCode>("en");
+  const [language, setLanguage] = useState<LangCode>("auto");
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLangPref>("auto");
+  const [showLangSettings, setShowLangSettings] = useState(false);
+  const [detectedStyleLabel, setDetectedStyleLabel] = useState<string | null>(null);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [contextTxId, setContextTxId] = useState<string>("");
   const [input, setInput] = useState("");
@@ -103,12 +145,14 @@ export default function MusafirStudioPage() {
   const pendingApprovalEndStateRef = useRef(false);
   const continuousModeRef = useRef(continuousMode);
   const languageRef = useRef(language);
+  const voiceLanguageRef = useRef(voiceLanguage);
   const autoSpeakRef = useRef(autoSpeak);
   const selectedConvIdRef = useRef(selectedConvId);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   continuousModeRef.current = continuousMode;
   languageRef.current = language;
+  voiceLanguageRef.current = voiceLanguage;
   autoSpeakRef.current = autoSpeak;
   selectedConvIdRef.current = selectedConvId;
 
@@ -345,6 +389,15 @@ export default function MusafirStudioPage() {
           if (data.conversation_id && data.conversation_id !== selectedConvIdRef.current) {
             setSelectedConvId(data.conversation_id);
           }
+          if (data.message?.detected_language || data.message?.language) {
+            setDetectedStyleLabel(
+              LANG_BADGE_NAMES[data.message.detected_language || data.message.language] ||
+                data.message.language
+            );
+          }
+          if (data.message?.explicit_switch) {
+            setLanguage(data.message.explicit_switch as LangCode);
+          }
           pendingApprovalEndStateRef.current = Boolean(data.message?.pending_approval_id);
           void qc.invalidateQueries({ queryKey: ["musafir-convs", activeOrg.id] });
           void qc.invalidateQueries({ queryKey: ["musafir-msgs", activeOrg.id, data.conversation_id] });
@@ -407,6 +460,7 @@ export default function MusafirStudioPage() {
             conversation_id: selectedConvIdRef.current,
             message: queryText,
             preferred_language: languageRef.current,
+            voice_language: voiceLanguageRef.current,
             input_mode: mode,
             context_transaction_id: contextTxId || null,
             speak: autoSpeakRef.current,
@@ -422,12 +476,22 @@ export default function MusafirStudioPage() {
             conversation_id: selectedConvIdRef.current,
             message: queryText,
             preferred_language: languageRef.current,
+            voice_language: voiceLanguageRef.current,
             input_mode: mode,
             context_transaction_id: contextTxId || null,
           }),
         });
         if (res?.conversation_id && res.conversation_id !== selectedConvIdRef.current) {
           setSelectedConvId(res.conversation_id);
+        }
+        if (res?.message?.detected_language || res?.message?.language) {
+          setDetectedStyleLabel(
+            LANG_BADGE_NAMES[res.message.detected_language || res.message.language] ||
+              res.message.language
+          );
+        }
+        if (res?.message?.explicit_switch) {
+          setLanguage(res.message.explicit_switch as LangCode);
         }
         pendingApprovalEndStateRef.current = Boolean(res?.message?.pending_approval_id);
         await Promise.all([
@@ -439,7 +503,12 @@ export default function MusafirStudioPage() {
           const sentences: string[] = res.speech_sentences?.length
             ? res.speech_sentences
             : [res.message.content];
-          await enqueueSpeech(sentences, (res.message.language as LangCode) || languageRef.current);
+          await enqueueSpeech(
+            sentences,
+            (res.message.tts_language as LangCode) ||
+              (res.message.language as LangCode) ||
+              languageRef.current
+          );
         } else {
           setAvatarState("idle");
         }
@@ -658,24 +727,92 @@ export default function MusafirStudioPage() {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className="inline-flex items-center rounded-full border border-slate-200 bg-white/95 p-0.5 shadow-sm">
-            <Languages className="ml-2 mr-1 hidden h-3.5 w-3.5 text-[#14B8A6] sm:block" />
-            {LANG_OPTIONS.map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => setLanguage(opt.code)}
-                className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition-colors sm:px-2.5 sm:text-xs ${
-                  language === opt.code
-                    ? "bg-[#0A1A3A] text-white"
-                    : "text-slate-600 hover:text-[#0A1A3A]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+        <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLangSettings((v) => !v)}
+            aria-expanded={showLangSettings}
+            aria-label="Language Settings"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-[#0A1A3A] shadow-sm transition-colors hover:border-[#14B8A6] sm:px-3"
+          >
+            <Languages className="h-3.5 w-3.5 text-[#14B8A6]" />
+            <span>{LANG_BADGE_NAMES[language] || "Auto Detect"}</span>
+            {voiceLanguage !== "auto" && (
+              <span className="hidden rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 sm:inline">
+                Voice: {LANG_BADGE_NAMES[voiceLanguage]}
+              </span>
+            )}
+          </button>
+
+          {showLangSettings && (
+            <div className="fixed right-2 top-16 z-50 w-[min(92vw,340px)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:absolute sm:right-0 sm:top-11">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#0A1A3A]">
+                    Language Intelligence
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Understands code-switching mid-conversation
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLangSettings(false)}
+                  aria-label="Close language settings"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0A1A3A]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="mt-3">
+                <div className="mb-1.5 text-[11px] font-semibold text-slate-600">
+                  Understanding &amp; Reply Language
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {LANG_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => setLanguage(opt.code)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-left transition-colors ${
+                        language === opt.code
+                          ? "border-[#0A1A3A] bg-[#0A1A3A] text-white"
+                          : "border-slate-200 bg-[#F8F7F4] text-slate-700 hover:border-[#14B8A6]"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">{opt.label}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-3 border-t border-slate-100 pt-3">
+                <label className="mb-1.5 block text-[11px] font-semibold text-slate-600">
+                  Voice Spoken Language Preference
+                </label>
+                <div className="space-y-1">
+                  {VOICE_LANG_OPTIONS.map((vOpt) => (
+                    <button
+                      key={vOpt.code}
+                      type="button"
+                      onClick={() => setVoiceLanguage(vOpt.code)}
+                      className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        voiceLanguage === vOpt.code
+                          ? "border-[#14B8A6] bg-teal-50 font-semibold text-[#0A1A3A]"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>{vOpt.label}</span>
+                      {voiceLanguage === vOpt.code && (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#14B8A6]" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           <button
             type="button"
@@ -734,6 +871,11 @@ export default function MusafirStudioPage() {
           <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/85 px-3 py-0.5 text-xs font-bold tracking-wide text-[#0A1A3A] shadow-sm backdrop-blur-md">
             {avatarState === "thinking" && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#14B8A6]" />}
             <span>{statusHeadline}</span>
+            {detectedStyleLabel && (
+              <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-800">
+                {detectedStyleLabel}
+              </span>
+            )}
           </div>
 
           {(liveUserUtterance || latestAssistant || friendlyNotice) && (
@@ -836,10 +978,14 @@ export default function MusafirStudioPage() {
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
                   language === "hi"
-                    ? "बोलें या लिखें — मुसाफ़िर दोनों में जवाब देगा..."
+                    ? "बोलें या लिखें — मुसाफ़िर हिंदी में जवाब देगा..."
                     : language === "gu"
-                      ? "બોલો કે લખો — મુસાફિર અવાજમાં જવાબ આપશે..."
-                      : "Speak or type a message — MUSAFIR replies with voice & text..."
+                      ? "બોલો કે લખો — મુસાફિર ગુજરાતીમાં જવાબ આપશે..."
+                      : language === "hinglish"
+                        ? "Hinglish mein boliye ya likhiye — MUSAFIR turant samjhega..."
+                        : language === "gujlish"
+                          ? "Gujlish ma bolo ke lakho — MUSAFIR tarat samjhshe..."
+                          : "Ask in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish..."
                 }
                 className="w-full rounded-full border border-slate-200 bg-[#F8F7F4] px-4 py-2.5 text-sm text-[#0A1A3A] focus:border-[#14B8A6] focus:bg-white focus:outline-none"
               />

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import OrgContext, get_org_context, record_audit_log, require_permission
 from app.core.security import sanitize_prompt_fragment
+from app.services.multilingual_nlp import detect_multilingual_profile
 from app.models import (
     Counterparty,
     MarketResearchNote,
@@ -71,45 +72,54 @@ class OpportunityUpdate(BaseModel):
 # Curated non-fictional India ITC-HS reference pointers (explicitly labelled indicative — never binding)
 _HS_CHAPTER_GUIDES = [
     {
-        "keywords": ["ceramic", "tile", "porcelain", "vitrified", "stoneware"],
+        "keywords": ["ceramic", "tile", "tiles", "porcelain", "vitrified", "stoneware", "morbi", "ટાઇલ્સ", "सिरेमिक"],
         "code": "69072100",
         "desc": "Ceramic flags and paving, hearth or wall tiles (water absorption <= 0.5% by weight)",
         "reasoning": "Chapter 69 covers ceramic products; heading 6907 applies to unglazed/glazed ceramic flags and tiles split by water absorption coefficient.",
         "missing": ["Exact water absorption percentage (<=0.5%, 0.5–10%, >10%)", "Whether unglazed or glazed / porcelain surface finish"],
     },
     {
-        "keywords": ["flange", "steel", "stainless", "pipe", "fitting", "valve", "elbow"],
+        "keywords": ["flange", "steel", "stainless", "pipe", "fitting", "valve", "elbow", "loha", "lohe", "સ્ટીલ", "स्टील"],
         "code": "73072100",
         "desc": "Tube or pipe fittings of stainless steel: flanges",
         "reasoning": "Chapter 73 covers articles of iron or steel; heading 7307 covers tube/pipe fittings with subheading 730721 specifically for stainless steel flanges.",
         "missing": ["Alloy grade (e.g., SS 304 vs SS 316L vs carbon steel 730791)", "Machined/forged spec & threaded vs weld-neck form"],
     },
     {
-        "keywords": ["cotton", "textile", "apparel", "shirt", "garment", "fabric", "yarn"],
+        "keywords": ["cotton", "textile", "apparel", "shirt", "garment", "fabric", "yarn", "kapas", "kapaas", "kapda", "kapdu", "suti", "કપાસ", "કાપડ", "कपड़ा", "सूती"],
         "code": "62052000",
         "desc": "Men's or boys' woven shirts of cotton (indicative chapter 61/62 depending on knitted vs woven)",
         "reasoning": "Textiles split sharply between Chapter 61 (knitted/crocheted) and Chapter 62 (not knitted/woven) and fiber composition percentage.",
         "missing": ["Knitted vs woven fabric construction", "Exact fiber composition % by weight", "Garment gender & category"],
     },
     {
-        "keywords": ["rice", "basmati", "grain", "spice", "turmeric", "tea", "coffee", "food"],
+        "keywords": ["rice", "basmati", "grain", "spice", "turmeric", "tea", "coffee", "food", "haldi", "masala", "masale", "chawal", "chokha", "હળદર", "ચોખા", "મસાલા", "चावल", "हल्दी", "मसाले"],
         "code": "10063020",
         "desc": "Basmati rice (semi-milled or wholly milled) / Agricultural foodstuffs (Chapters 09–10)",
         "reasoning": "HS classification for agri exports depends on botanical variety, milling/processing stage, and APEDA/FSSAI export policy notifications.",
         "missing": ["Processing state (raw, parboiled, milled, powdered)", "Botanical variety & retail vs bulk packaging weight"],
     },
     {
-        "keywords": ["pharma", "medicine", "tablet", "capsule", "api", "drug"],
+        "keywords": ["pharma", "medicine", "tablet", "capsule", "api", "drug", "dava", "dawai", "દવા", "दवा", "दवाई"],
         "code": "30049099",
         "desc": "Medicaments put up in measured doses or packings for retail sale (Chapter 30)",
         "reasoning": "Medicaments classify under 3003 (bulk) vs 3004 (measured doses/retail) based on active API composition and dosage presentation.",
         "missing": ["Active pharmaceutical ingredient (API) & formulation", "Bulk vs retail dosage packaging", "CDSCO export NOC applicability"],
     },
+    {
+        "keywords": ["electronics", "electronic", "pcb", "module", "adapter", "charger", "led", "sensor", "machinery", "machine", "motor", "ઇલેક્ટ્રોનિક્સ", "इलेक्ट्रॉनिक्स", "मशीनरी"],
+        "code": "85437099",
+        "desc": "Electrical machines and electronic apparatus (Chapters 84 / 85 — verify exact 8-digit heading by function)",
+        "reasoning": "Electrical/electronic goods and industrial machinery fall under Chapters 84 or 85 depending on whether the primary function is mechanical work or electrical processing/conversion.",
+        "missing": ["Exact technical function & voltage/power rating", "Whether finished consumer unit or PCB/sub-assembly", "BIS CRS / WPC wireless approval applicability for India imports"],
+    },
 ]
 
 
 def _build_hs_candidates(req: HSAssistRequest) -> Dict[str, Any]:
-    blob = " ".join(filter(None, [req.product_name, req.description, req.material, req.usage, req.composition, req.manufacturing_details])).lower()
+    raw_blob = " ".join(filter(None, [req.product_name, req.description, req.material, req.usage, req.composition, req.manufacturing_details]))
+    nlp = detect_multilingual_profile(raw_blob or req.product_name, preferred_mode="auto")
+    blob = f"{raw_blob.lower()} {nlp.normalized_text.lower()}"
     matches = []
     for entry in _HS_CHAPTER_GUIDES:
         if any(k in blob for k in entry["keywords"]):
@@ -142,6 +152,7 @@ def _build_hs_candidates(req: HSAssistRequest) -> Dict[str, Any]:
 
     return {
         "product_name": req.product_name,
+        "detected_language": nlp.detected_style,
         "candidates": matches,
         "missing_information": missing_inputs,
         "disclaimer": (

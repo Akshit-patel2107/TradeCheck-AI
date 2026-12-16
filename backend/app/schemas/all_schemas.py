@@ -162,6 +162,7 @@ class CorrectionStatusUpdate(BaseModel):
 # --- Copilot ---
 class CopilotQueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
+    preferred_language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
 
 
 # --- Comments ---
