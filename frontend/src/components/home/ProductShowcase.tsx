@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight, CheckCircle2, FileText, ShieldAlert } from "lucide-react";
+
+gsap.registerPlugin(ScrollTrigger);
 
 type TabId = "upload" | "extract" | "compare" | "report";
 
@@ -46,6 +50,53 @@ const DEMO_DISCREPANCIES = [
 
 export function ProductShowcase() {
   const [activeTab, setActiveTab] = useState<TabId>("compare");
+  const sectionRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mm = gsap.matchMedia();
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      const ctx = gsap.context(() => {
+        if (headerRef.current) {
+          gsap.fromTo(
+            headerRef.current,
+            { y: 26, opacity: 0.15 },
+            {
+              y: 0,
+              opacity: 1,
+              ease: "none",
+              scrollTrigger: {
+                trigger: headerRef.current,
+                start: "top 92%",
+                end: "top 62%",
+                scrub: 0.6,
+              },
+            }
+          );
+        }
+        if (frameRef.current) {
+          gsap.fromTo(
+            frameRef.current,
+            { y: 36, opacity: 0.25 },
+            {
+              y: 0,
+              opacity: 1,
+              ease: "none",
+              scrollTrigger: {
+                trigger: frameRef.current,
+                start: "top 94%",
+                end: "top 58%",
+                scrub: 0.6,
+              },
+            }
+          );
+        }
+      }, sectionRef);
+      return () => ctx.revert();
+    });
+    return () => mm.revert();
+  }, []);
 
   const tabs: { id: TabId; label: string }[] = [
     { id: "upload", label: "01 · Uploaded Files" },
@@ -57,11 +108,12 @@ export function ProductShowcase() {
   return (
     <section
       id="product"
+      ref={sectionRef}
       aria-label="TradeCheck AI Product Workspace"
       className="bg-[#FFFFFF] text-[#090909] py-24 sm:py-32 border-t border-[#E2E5E8]"
     >
       <div className="max-w-[1360px] mx-auto px-5 sm:px-10 lg:px-14 space-y-12 sm:space-y-16">
-        <div className="grid lg:grid-cols-12 gap-8 items-end">
+        <div ref={headerRef} className="grid lg:grid-cols-12 gap-8 items-end will-change-transform">
           <div className="lg:col-span-8">
             <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#123B58] mb-3">
               THE WORKSPACE
@@ -87,7 +139,7 @@ export function ProductShowcase() {
         </div>
 
         {/* Interactive Enterprise Review Frame */}
-        <div className="border border-[#E2E5E8] bg-[#F2F3F3]/45">
+        <div ref={frameRef} className="border border-[#E2E5E8] bg-[#F2F3F3]/45 will-change-transform">
           {/* Workspace Header Strip */}
           <div className="bg-[#FFFFFF] border-b border-[#E2E5E8] px-5 sm:px-7 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">

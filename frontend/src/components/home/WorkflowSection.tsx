@@ -1,6 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+gsap.registerPlugin(ScrollTrigger);
 
 const STEPS = [
   {
@@ -54,14 +58,83 @@ const STEPS = [
 ];
 
 export function WorkflowSection() {
+  const sectionRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const ruleRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  useEffect(() => {
+    const mm = gsap.matchMedia();
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      const ctx = gsap.context(() => {
+        if (headerRef.current) {
+          gsap.fromTo(
+            headerRef.current,
+            { y: 24, opacity: 0.15 },
+            {
+              y: 0,
+              opacity: 1,
+              ease: "none",
+              scrollTrigger: {
+                trigger: headerRef.current,
+                start: "top 92%",
+                end: "top 64%",
+                scrub: 0.6,
+              },
+            }
+          );
+        }
+
+        rowRefs.current.forEach((row, idx) => {
+          if (!row) return;
+          gsap.fromTo(
+            row,
+            { y: 26, opacity: 0.25 },
+            {
+              y: 0,
+              opacity: 1,
+              ease: "none",
+              scrollTrigger: {
+                trigger: row,
+                start: "top 92%",
+                end: "top 66%",
+                scrub: 0.6,
+              },
+            }
+          );
+          const rule = ruleRefs.current[idx];
+          if (rule) {
+            gsap.fromTo(
+              rule,
+              { scaleX: 0 },
+              {
+                scaleX: 1,
+                ease: "none",
+                scrollTrigger: {
+                  trigger: row,
+                  start: "top 92%",
+                  end: "top 70%",
+                  scrub: 0.6,
+                },
+              }
+            );
+          }
+        });
+      }, sectionRef);
+      return () => ctx.revert();
+    });
+    return () => mm.revert();
+  }, []);
+
   return (
     <section
       id="how-it-works"
+      ref={sectionRef}
       aria-label="How TradeCheck AI Works"
       className="bg-[#FFFFFF] text-[#090909] py-20 sm:py-28 border-t border-[#E2E5E8]"
     >
       <div className="max-w-[1360px] mx-auto px-5 sm:px-10 lg:px-14 space-y-14 sm:space-y-20">
-        <div className="max-w-4xl space-y-4">
+        <div ref={headerRef} id="intelligence" className="max-w-4xl space-y-4 will-change-transform">
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#475569]">
             WORKFLOW ARCHITECTURE
           </p>
@@ -72,12 +145,22 @@ export function WorkflowSection() {
           </h2>
         </div>
 
-        <div className="divide-y divide-[#E2E5E8] border-t border-b border-[#E2E5E8]">
-          {STEPS.map((item) => (
-            <div
-              key={item.step}
-              className="py-10 sm:py-14 grid lg:grid-cols-12 gap-8 lg:gap-12 items-start"
-            >
+        <div className="border-b border-[#E2E5E8]">
+          {STEPS.map((item, idx) => (
+            <div key={item.step} className="relative">
+              <div
+                ref={(el) => {
+                  ruleRefs.current[idx] = el;
+                }}
+                aria-hidden="true"
+                className="h-px bg-[#090909]/25 origin-left will-change-transform"
+              />
+              <div
+                ref={(el) => {
+                  rowRefs.current[idx] = el;
+                }}
+                className="py-10 sm:py-14 grid lg:grid-cols-12 gap-8 lg:gap-12 items-start will-change-transform"
+              >
               <div className="lg:col-span-5 space-y-3">
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#123B58]">
                   {item.step}
@@ -112,6 +195,7 @@ export function WorkflowSection() {
                   ))}
                 </div>
               </div>
+            </div>
             </div>
           ))}
         </div>

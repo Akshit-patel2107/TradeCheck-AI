@@ -35,11 +35,31 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navLinks = [
-    { href: "#scene-b", label: "Discrepancies" },
-    { href: "#scene-c", label: "Checks" },
+    { href: "#scene-b", label: "Discrepancies", filmProgress: 0.22 },
+    { href: "#scene-c", label: "Checks", filmProgress: 0.49 },
     { href: "#product", label: "Workspace" },
     { href: "#how-it-works", label: "Workflow" },
   ];
+
+  const handleAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string, filmProgress?: number) => {
+    if (filmProgress !== undefined && typeof window !== "undefined") {
+      e.preventDefault();
+      if (window.innerWidth >= 768) {
+        const film = document.getElementById("trade-film");
+        if (film) {
+          const totalPinnedScroll = Math.max(0, film.offsetHeight - window.innerHeight);
+          const targetTop = film.offsetTop + totalPinnedScroll * filmProgress;
+          window.dispatchEvent(new CustomEvent("tc-scroll-to", { detail: { top: targetTop } }));
+        }
+      } else {
+        const mobileId = href === "#scene-b" ? "mobile-act-2" : "mobile-act-3";
+        document.getElementById(mobileId)?.scrollIntoView({ behavior: "smooth" });
+      }
+      setMobileOpen(false);
+      return;
+    }
+    setMobileOpen(false);
+  };
 
   return (
     <header className="fixed top-0 inset-x-0 z-50 bg-white/90 backdrop-blur-md border-b border-[#E2E5E8] text-[#090909]">
@@ -56,6 +76,7 @@ export function Navbar() {
             <a
               key={item.href}
               href={item.href}
+              onClick={(e) => handleAnchorClick(e, item.href, item.filmProgress)}
               className="text-[#475569] hover:text-[#090909] transition-colors"
             >
               {item.label}
@@ -95,7 +116,7 @@ export function Navbar() {
             <a
               key={item.href}
               href={item.href}
-              onClick={() => setMobileOpen(false)}
+              onClick={(e) => handleAnchorClick(e, item.href, item.filmProgress)}
               className="block py-2 text-sm font-medium text-white/85 hover:text-white border-b border-white/10"
             >
               {item.label}

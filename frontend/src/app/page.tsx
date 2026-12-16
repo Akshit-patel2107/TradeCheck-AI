@@ -29,10 +29,18 @@ export default function HomePage() {
     gsap.ticker.lagSmoothing(0);
 
     const onResize = () => ScrollTrigger.refresh();
+    const onScrollTo = (e: Event) => {
+      const top = (e as CustomEvent<{ top: number }>).detail?.top;
+      if (typeof top === "number") {
+        lenis.scrollTo(top, { duration: 1.0 });
+      }
+    };
     window.addEventListener("resize", onResize);
+    window.addEventListener("tc-scroll-to", onScrollTo);
 
     return () => {
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("tc-scroll-to", onScrollTo);
       gsap.ticker.remove(tick);
       lenis.off("scroll", onScroll);
       lenis.destroy();
