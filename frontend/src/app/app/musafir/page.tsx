@@ -32,6 +32,7 @@ import {
   BargeInMonitor,
   LipSyncDriver,
   MicRecorderSession,
+  VisemeCue,
 } from "@/lib/musafirVoiceRig";
 
 interface IntelligenceCard {
@@ -115,6 +116,8 @@ interface QueuedChunk {
   language: LangCode;
   audio_b64?: string | null;
   content_type?: string;
+  visemes?: VisemeCue[];
+  duration_ms?: number;
   voice_unavailable?: boolean;
   user_notice?: string;
 }
@@ -205,7 +208,18 @@ export default function MusafirStudioPage() {
 
   const getViseme = useCallback(() => {
     if (!lipSyncRef.current) {
-      return { aperture: 0, spread: 0.08, round: 0, energy: 0, smile: 0.18, browBias: 0.1 };
+      return {
+        aperture: 0,
+        lipClose: 1,
+        funnel: 0,
+        pucker: 0,
+        spread: 0.04,
+        round: 0,
+        energy: 0,
+        smile: 0.14,
+        browBias: 0.1,
+        visemeCode: "sil",
+      };
     }
     return lipSyncRef.current.sample(avatarState, expressionRef.current);
   }, [avatarState]);
@@ -286,7 +300,7 @@ export default function MusafirStudioPage() {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audioElRef.current = audio;
-      lipSyncRef.current?.attachAudioElement(audio);
+      lipSyncRef.current?.attachAudioElement(audio, next.visemes);
       audio.onended = () => {
         URL.revokeObjectURL(url);
         audioElRef.current = null;
@@ -341,6 +355,15 @@ export default function MusafirStudioPage() {
           }
           const cType = res.headers.get("content-type") || "audio/wav";
           if (res.ok && cType.includes("audio")) {
+            let parsedVisemes: VisemeCue[] | undefined;
+            const visHeader = res.headers.get("X-Visemes");
+            if (visHeader) {
+              try {
+                parsedVisemes = JSON.parse(visHeader) as VisemeCue[];
+              } catch {
+                // optional header
+              }
+            }
             const arr = new Uint8Array(await res.arrayBuffer());
             let bin = "";
             for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
@@ -349,6 +372,7 @@ export default function MusafirStudioPage() {
               language: lang,
               audio_b64: btoa(bin),
               content_type: cType,
+              visemes: parsedVisemes,
             });
           } else {
             const meta = res.ok ? await res.json().catch(() => null) : null;
@@ -439,6 +463,8 @@ export default function MusafirStudioPage() {
                 language: languageRef.current,
                 audio_b64: data.audio_b64,
                 content_type: data.content_type,
+                visemes: Array.isArray(data.visemes) ? data.visemes : undefined,
+                duration_ms: typeof data.duration_ms === "number" ? data.duration_ms : undefined,
                 voice_unavailable: data.voice_unavailable,
                 user_notice: data.user_notice,
               },
@@ -919,7 +945,7 @@ export default function MusafirStudioPage() {
             state={avatarState}
             expression={expression}
             getViseme={getViseme}
-            className="relative h-[58dvh] w-[58dvh] min-h-[300px] min-w-[300px] max-h-[820px] max-w-[820px] sm:h-[68dvh] sm:w-[68dvh] lg:h-[74dvh] lg:w-[74dvh]"
+            className="relative h-[60dvh] w-[42dvh] min-h-[300px] min-w-[210px] max-h-[840px] max-w-[590px] sm:h-[70dvh] sm:w-[49dvh] lg:h-[76dvh] lg:w-[54dvh]"
           />
         </div>
 

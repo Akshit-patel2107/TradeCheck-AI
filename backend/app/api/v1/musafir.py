@@ -43,6 +43,7 @@ class ChatTurnRequest(BaseModel):
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
+    speed: float = Field(default=1.0, ge=0.75, le=1.25)
 
 
 @router.get("/status")
@@ -168,10 +169,16 @@ def musafir_chat(payload: ChatTurnRequest, ctx: OrgContext = Depends(get_org_con
 
 @router.post("/tts")
 def synthesize_voice(payload: TTSRequest, ctx: OrgContext = Depends(get_org_context)):
-    """Synthesizes natural male baritone neural audio; never leaks technical diagnostics or uses robotic SAPI voices."""
-    res = synthesize_speech(payload.text, language=payload.language)  # type: ignore[arg-type]
+    """Synthesizes natural male baritone neural audio with phoneme viseme header; never leaks technical diagnostics."""
+    res = synthesize_speech(payload.text, language=payload.language, speed=payload.speed)  # type: ignore[arg-type]
     if res.audio_bytes:
-        return Response(content=res.audio_bytes, media_type=res.content_type)
+        headers = {"X-Audio-Duration-Ms": str(res.duration_ms)}
+        if res.visemes:
+            # Compact JSON visemes for non-WS fallback playback alignment (bounded header size <= 8KB)
+            vis_json = json.dumps(res.visemes, separators=(",", ":"))
+            if len(vis_json) <= 7500:
+                headers["X-Visemes"] = vis_json
+        return Response(content=res.audio_bytes, media_type=res.content_type, headers=headers)
     return {
         "voice_unavailable": True,
         "provider": res.provider,
@@ -312,6 +319,7 @@ async def musafir_realtime_ws(websocket: WebSocket):
                         )
                         tts_lang = getattr(reply, "tts_language", None) or reply.language
                         expr = getattr(reply, "expression", "attentive")
+                        speech_speed = float(getattr(reply, "speech_speed", 1.0) or turn_payload.get("speed") or 1.0)
 
                         await websocket.send_json({
                             "type": "turn_result",
@@ -329,9 +337,9 @@ async def musafir_realtime_ws(websocket: WebSocket):
                             if total > 0:
                                 # Synthesize Sentence 0 immediately uncontended (usually <5ms if cached opener),
                                 # then look-ahead prefetch Sentence 1..N while Sentence 0 plays on client.
-                                first_synth = await asyncio.to_thread(synthesize_speech, sentences[0], tts_lang)  # type: ignore[arg-type]
+                                first_synth = await asyncio.to_thread(synthesize_speech, sentences[0], tts_lang, speech_speed)  # type: ignore[arg-type]
                                 synth_tasks = [
-                                    asyncio.create_task(asyncio.to_thread(synthesize_speech, s, tts_lang))  # type: ignore[arg-type]
+                                    asyncio.create_task(asyncio.to_thread(synthesize_speech, s, tts_lang, speech_speed))  # type: ignore[arg-type]
                                     for s in sentences[1:]
                                 ]
                                 for idx in range(total):
@@ -343,6 +351,8 @@ async def musafir_realtime_ws(websocket: WebSocket):
                                         "text": sentences[idx],
                                         "expression": expr,
                                         "latency_ms": getattr(synth, "latency_ms", 0),
+                                        "duration_ms": getattr(synth, "duration_ms", 0),
+                                        "visemes": getattr(synth, "visemes", []),
                                         "provider": synth.provider,
                                         "audio_b64": base64.b64encode(synth.audio_bytes).decode("ascii") if synth.audio_bytes else None,
                                         "content_type": synth.content_type,

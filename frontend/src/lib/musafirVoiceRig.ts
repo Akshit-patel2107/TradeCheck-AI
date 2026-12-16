@@ -9,28 +9,47 @@ export type AvatarState =
 
 export type AvatarExpression = "attentive" | "happy" | "serious" | "explanatory";
 
+export interface VisemeCue {
+  t0: number;
+  t1: number;
+  v: string;
+  jaw: number;
+  close: number;
+  funnel: number;
+  pucker: number;
+  stretch: number;
+}
+
 export interface VisemeFrame {
   aperture: number; // 0..1 jaw open
-  spread: number; // -0.5..0.8 horizontal lip shape (- rounded, + wide/smile)
-  round: number; // 0..1 O/U lip rounding
+  lipClose: number; // 0..1 bilabial/silence closure
+  funnel: number; // 0..1 O/CH lip funnel
+  pucker: number; // 0..1 OO/U lip pucker
+  spread: number; // -0.5..0.8 horizontal lip stretch (- rounded, + wide)
+  round: number; // 0..1 combined rounding
   energy: number; // 0..1 vocal energy for head cadence
   smile: number; // 0..1 natural expression smile
   browBias: number; // -1..+1 emotional brow tone (serious vs happy/explanatory)
+  visemeCode: string;
 }
 
 const ZERO_VISEME: VisemeFrame = {
   aperture: 0,
-  spread: 0.08,
+  lipClose: 1.0,
+  funnel: 0,
+  pucker: 0,
+  spread: 0.04,
   round: 0,
   energy: 0,
-  smile: 0.18,
+  smile: 0.14,
   browBias: 0.1,
+  visemeCode: "sil",
 };
 
 /**
- * High-responsiveness Web Audio API lip-sync driver.
- * Combines real-time Time-Domain RMS envelope with Baritone (85–950Hz) / Sibilant (1–3.8kHz) bands
- * so speech articulation matches every syllable cleanly and closes immediately on silence.
+ * Audio-clock-synchronized Web Audio + 15-Viseme Phonetic Lip-Sync Driver.
+ * Schedules phoneme viseme cues directly against HTMLAudioElement.currentTime
+ * (zero drift), blended with live F1/F2 acoustic energy and instant interrupt reset.
  */
 export class LipSyncDriver {
   private audioCtx: AudioContext | null = null;
@@ -38,11 +57,15 @@ export class LipSyncDriver {
   private freqBins: Uint8Array<ArrayBuffer> | null = null;
   private timeBins: Uint8Array<ArrayBuffer> | null = null;
   private connectedElements = new WeakSet<HTMLMediaElement>();
+  private audioEl: HTMLAudioElement | null = null;
+  private visemes: VisemeCue[] = [];
 
   private active = false;
   private current: VisemeFrame = { ...ZERO_VISEME };
 
-  attachAudioElement(el: HTMLAudioElement) {
+  attachAudioElement(el: HTMLAudioElement, visemes?: VisemeCue[]) {
+    this.audioEl = el;
+    this.visemes = Array.isArray(visemes) ? visemes : [];
     if (typeof window === "undefined") return;
     try {
       const Ctx =
@@ -58,7 +81,7 @@ export class LipSyncDriver {
       if (!this.analyser) {
         this.analyser = this.audioCtx.createAnalyser();
         this.analyser.fftSize = 512;
-        this.analyser.smoothingTimeConstant = 0.42;
+        this.analyser.smoothingTimeConstant = 0.36;
         this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
         this.timeBins = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
       }
@@ -70,104 +93,169 @@ export class LipSyncDriver {
       }
       this.active = true;
     } catch {
-      this.active = false;
+      this.active = true; // Keep audio.currentTime viseme scheduling active even if analyser unavailable
     }
   }
 
   stop() {
     this.active = false;
+    this.audioEl = null;
+    this.visemes = [];
+  }
+
+  private sampleVisemeAt(clockMs: number): VisemeCue | null {
+    const cues = this.visemes;
+    if (!cues.length) return null;
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
+      if (clockMs >= c.t0 && clockMs <= c.t1) {
+        // Coarticulation: smoothly blend across final 22ms into next cue
+        const next = cues[i + 1];
+        const remaining = c.t1 - clockMs;
+        if (next && remaining < 22) {
+          const alpha = 1 - remaining / 22;
+          return {
+            t0: c.t0,
+            t1: c.t1,
+            v: c.v,
+            jaw: c.jaw + (next.jaw - c.jaw) * alpha,
+            close: c.close + (next.close - c.close) * alpha,
+            funnel: c.funnel + (next.funnel - c.funnel) * alpha,
+            pucker: c.pucker + (next.pucker - c.pucker) * alpha,
+            stretch: c.stretch + (next.stretch - c.stretch) * alpha,
+          };
+        }
+        return c;
+      }
+    }
+    return cues[cues.length - 1];
   }
 
   sample(state: AvatarState, expression: AvatarExpression = "attentive"): VisemeFrame {
     let targetA = 0;
-    let targetS = 0.08;
+    let targetClose = 1.0;
+    let targetFunnel = 0;
+    let targetPucker = 0;
+    let targetS = 0.04;
     let targetR = 0;
     let targetE = 0;
+    let vCode = "sil";
 
     let targetSmile =
       state === "success"
-        ? 0.46
+        ? 0.42
         : state === "idle"
-          ? 0.24
+          ? 0.22
           : state === "listening"
-            ? 0.18
+            ? 0.14
             : state === "thinking"
               ? 0.04
-              : 0.16;
+              : 0.12;
     let targetBrowBias = state === "listening" ? 0.35 : state === "thinking" ? -0.18 : 0.1;
 
     if (state === "speaking" || state === "idle") {
       if (expression === "happy") {
-        targetSmile = state === "speaking" ? 0.38 : 0.32;
-        targetBrowBias = 0.42;
+        targetSmile = state === "speaking" ? 0.34 : 0.30;
+        targetBrowBias = 0.40;
       } else if (expression === "serious") {
-        targetSmile = 0.02;
+        targetSmile = 0.0;
         targetBrowBias = -0.45;
       } else if (expression === "explanatory") {
-        targetSmile = 0.14;
+        targetSmile = 0.12;
         targetBrowBias = 0.32;
       }
     }
 
-    if (
-      state === "speaking" &&
-      this.active &&
-      this.analyser &&
-      this.freqBins &&
-      this.timeBins &&
-      this.audioCtx
-    ) {
-      this.analyser.getByteTimeDomainData(this.timeBins);
-      let sumSq = 0;
-      for (let i = 0; i < this.timeBins.length; i++) {
-        const n = (this.timeBins[i] - 128) / 128;
-        sumSq += n * n;
-      }
-      const rms = Math.sqrt(sumSq / this.timeBins.length);
-
-      this.analyser.getByteFrequencyData(this.freqBins);
-      const nyquist = this.audioCtx.sampleRate / 2;
-      const binHz = nyquist / this.freqBins.length;
-      let f1Sum = 0;
-      let f1Count = 0;
-      let f2Sum = 0;
-      let f2Count = 0;
-      for (let i = 0; i < this.freqBins.length; i++) {
-        const hz = i * binHz;
-        if (hz >= 85 && hz <= 950) {
-          f1Sum += this.freqBins[i];
-          f1Count++;
-        } else if (hz > 950 && hz <= 3800) {
-          f2Sum += this.freqBins[i];
-          f2Count++;
+    if (state === "speaking" && this.active) {
+      let rms = 0;
+      let f1 = 0;
+      let f2 = 0;
+      if (this.analyser && this.freqBins && this.timeBins && this.audioCtx) {
+        this.analyser.getByteTimeDomainData(this.timeBins);
+        let sumSq = 0;
+        for (let i = 0; i < this.timeBins.length; i++) {
+          const n = (this.timeBins[i] - 128) / 128;
+          sumSq += n * n;
         }
+        rms = Math.sqrt(sumSq / this.timeBins.length);
+
+        this.analyser.getByteFrequencyData(this.freqBins);
+        const nyquist = this.audioCtx.sampleRate / 2;
+        const binHz = nyquist / this.freqBins.length;
+        let f1Sum = 0;
+        let f1Count = 0;
+        let f2Sum = 0;
+        let f2Count = 0;
+        for (let i = 0; i < this.freqBins.length; i++) {
+          const hz = i * binHz;
+          if (hz >= 85 && hz <= 950) {
+            f1Sum += this.freqBins[i];
+            f1Count++;
+          } else if (hz > 950 && hz <= 3800) {
+            f2Sum += this.freqBins[i];
+            f2Count++;
+          }
+        }
+        f1 = f1Count ? f1Sum / f1Count / 255 : 0;
+        f2 = f2Count ? f2Sum / f2Count / 255 : 0;
       }
-      const f1 = f1Count ? f1Sum / f1Count / 255 : 0;
-      const f2 = f2Count ? f2Sum / f2Count / 255 : 0;
 
-      // Dynamic envelope combining crisp time-domain syllable peaks with vowel F1 resonance
-      const syllableDrive = Math.min(1, rms * 5.8);
-      const vowelDrive = Math.min(1, f1 * 2.8);
-      const combined = syllableDrive * 0.65 + vowelDrive * 0.35;
+      const el = this.audioEl;
+      const clockMs = el ? Math.max(0, el.currentTime * 1000 - 22) : 0;
+      const cue = el && !el.paused && !el.ended ? this.sampleVisemeAt(clockMs) : null;
 
-      if (rms < 0.012 && f1 < 0.03) {
-        targetA = 0;
-        targetE = 0;
-      } else {
-        targetA = Math.min(1, Math.pow(combined, 0.78));
-        targetS = Math.max(-0.4, Math.min(0.68, (f2 - f1 * 0.48) * 1.9 + 0.1));
-        targetR = targetS < -0.08 ? Math.min(0.88, -targetS * 2.2) : 0;
-        targetE = Math.min(1, combined * 1.15);
+      if (cue) {
+        vCode = cue.v;
+        const energyGate = rms > 0.01 ? Math.min(1.18, 0.72 + rms * 3.8) : 0.85;
+        if (cue.v === "sil" || cue.v === "PP") {
+          targetA = 0;
+          targetClose = 1.0;
+          targetFunnel = cue.funnel;
+          targetPucker = cue.pucker;
+          targetS = 0;
+          targetR = cue.pucker;
+          targetE = cue.v === "PP" ? 0.35 : 0;
+        } else {
+          targetA = Math.min(1, cue.jaw * energyGate);
+          targetClose = cue.close;
+          targetFunnel = cue.funnel;
+          targetPucker = cue.pucker;
+          targetS = cue.stretch;
+          targetR = Math.max(cue.funnel * 0.72, cue.pucker);
+          targetE = Math.min(1, Math.max(cue.jaw * 0.9, rms * 5.2));
+        }
+      } else if (this.analyser) {
+        // Fallback when chunk carries no viseme timeline (never random motion; strictly vocal envelope)
+        const syllableDrive = Math.min(1, rms * 5.2);
+        const vowelDrive = Math.min(1, f1 * 2.5);
+        const combined = syllableDrive * 0.65 + vowelDrive * 0.35;
+        if (rms < 0.014 && f1 < 0.03) {
+          targetA = 0;
+          targetClose = 1.0;
+          targetE = 0;
+        } else {
+          targetA = Math.min(0.85, Math.pow(combined, 0.8));
+          targetClose = Math.max(0, 1 - targetA * 1.4);
+          targetS = Math.max(-0.35, Math.min(0.62, (f2 - f1 * 0.48) * 1.8 + 0.08));
+          targetR = targetS < -0.08 ? Math.min(0.85, -targetS * 2.0) : 0;
+          targetFunnel = targetR * 0.6;
+          targetPucker = targetR * 0.5;
+          targetE = Math.min(1, combined * 1.1);
+        }
       }
     }
 
-    const atk = targetA > this.current.aperture ? 0.58 : 0.42;
+    const atk = targetA > this.current.aperture ? 0.62 : 0.48;
     this.current.aperture += (targetA - this.current.aperture) * atk;
-    this.current.spread += (targetS - this.current.spread) * 0.38;
-    this.current.round += (targetR - this.current.round) * 0.38;
-    this.current.energy += (targetE - this.current.energy) * 0.28;
+    this.current.lipClose += (targetClose - this.current.lipClose) * 0.56;
+    this.current.funnel += (targetFunnel - this.current.funnel) * 0.46;
+    this.current.pucker += (targetPucker - this.current.pucker) * 0.46;
+    this.current.spread += (targetS - this.current.spread) * 0.44;
+    this.current.round += (targetR - this.current.round) * 0.44;
+    this.current.energy += (targetE - this.current.energy) * 0.32;
     this.current.smile += (targetSmile - this.current.smile) * 0.1;
-    this.current.browBias += (targetBrowBias - this.current.browBias) * 0.08;
+    this.current.browBias += (targetBrowBias - this.current.browBias) * 0.09;
+    this.current.visemeCode = vCode;
 
     return this.current;
   }

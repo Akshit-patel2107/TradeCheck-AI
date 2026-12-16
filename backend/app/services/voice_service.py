@@ -6,9 +6,9 @@ import re
 import threading
 import time
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import av
 import edge_tts
@@ -16,6 +16,7 @@ import httpx
 import numpy as np
 
 from app.core.config import get_settings
+from app.services.viseme_aligner import align_visemes_to_audio
 
 logger = logging.getLogger("tradecheck.voice")
 settings = get_settings()
@@ -155,6 +156,8 @@ class VoiceSynthesisResult:
     voice_unavailable: bool = False
     user_notice: Optional[str] = None
     latency_ms: int = 0
+    duration_ms: int = 0
+    visemes: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def sanitize_for_speech(text: str, language: LangCode = "en") -> str:
@@ -260,6 +263,9 @@ def get_voice_status() -> Dict[str, Any]:
         "tts_provider": active_tts,
         "stt_provider": active_stt,
         "neural_voice_configured": True,
+        "visemes_supported": True,
+        "viseme_set": "openxr_15",
+        "avatar_asset": "/assets/musafir-avatar.jpg",
         "streaming_transport": "websocket_parallel_sentence_pipeline",
         "voice_persona": VOICE_CONFIG["persona"],
         "models_warmed": _KOKORO_ENGINE is not None and _WHISPER_MODEL is not None,
@@ -301,7 +307,7 @@ def get_voice_status() -> Dict[str, Any]:
 
 _WARMUP_GREETING_PHRASES: Dict[str, List[str]] = {
     "en": [
-        "Hey! Good to hear from you. What would you like to explore today?",
+        "Hi, I'm Musafir. I can help with markets, export-import rules, landed costs, or your shipments. What would you like to work on today?",
         "Sure, let me check that right away.",
         "One moment, pulling up your shipment details.",
         "Absolutely, let's take a look at that.",
@@ -309,12 +315,12 @@ _WARMUP_GREETING_PHRASES: Dict[str, List[str]] = {
         "Let me pull up your document checks and findings.",
     ],
     "hinglish": [
-        "Namaste! Boliye, aaj aapke shipments, invoices ya compliance mein kya check karein?",
+        "Namaste! Main Musafir hoon. Aaj export-import mein kya explore karna hai? Koi product idea, international market, costing ya shipment?",
         "Bilkul, main abhi check karta hoon.",
         "Ek second, aapki shipment details nikaalta hoon.",
     ],
     "gujlish": [
-        "Namaste! Bolo, aaje tamara shipments, invoices ke documents ma shu check kariye?",
+        "Namaste! Hu Musafir chhu. Aaje export-import ma shu explore karvu chhe? Product idea, market, costing ke shipment?",
         "Chokkas, hu haal j check karu chhu.",
         "Ek minute, tamari shipment details lavu chhu.",
     ],
@@ -344,15 +350,21 @@ def warmup_voice_runtime() -> Dict[str, Any]:
     return {"warmup_ms": elapsed, "kokoro_ready": engine is not None, "whisper_ready": whisper_ok, "cached": len(_TTS_CACHE)}
 
 
-def _synthesize_kokoro(text: str, language: LangCode) -> Optional[bytes]:
+def _synthesize_kokoro(text: str, language: LangCode, speed_mul: float = 1.0) -> Optional[bytes]:
     cfg = VOICE_CONFIG["kokoro_local"]["voices"].get(language)
-    if not cfg:
-        return None
     try:
         engine = _get_kokoro_engine()
         if engine is None:
             return None
-        samples, sr = engine.create(text, voice=cfg["voice"], speed=cfg["speed"], lang=cfg["lang"])
+        if language == "gu":
+            ipa_gu = engine.tokenizer.phonemize(text, lang="gu")
+            if not ipa_gu:
+                return None
+            samples, sr = engine.create(ipa_gu, voice="hm_omega", speed=0.95 * speed_mul, is_phonemes=True)
+        elif cfg:
+            samples, sr = engine.create(text, voice=cfg["voice"], speed=cfg["speed"] * speed_mul, lang=cfg["lang"])
+        else:
+            return None
         if samples is None or len(samples) == 0:
             return None
         buf = io.BytesIO()
@@ -368,21 +380,37 @@ def _synthesize_kokoro(text: str, language: LangCode) -> Optional[bytes]:
         return None
 
 
-async def _run_edge_tts(text: str, voice_cfg: Dict[str, str]) -> Optional[bytes]:
+async def _run_edge_tts(text: str, voice_cfg: Dict[str, str], speed_mul: float = 1.0) -> Optional[Tuple[bytes, List[Dict[str, Any]]]]:
+    rate_str = voice_cfg.get("rate", "+0%")
+    if speed_mul < 0.92:
+        rate_str = "-14%"
+    elif speed_mul > 1.08:
+        rate_str = "+10%"
     comm = edge_tts.Communicate(
         text,
         voice_cfg["voice"],
-        rate=voice_cfg.get("rate", "+0%"),
+        rate=rate_str,
         pitch=voice_cfg.get("pitch", "-2Hz"),
+        boundary="WordBoundary",
     )
     buf = bytearray()
+    boundaries: List[Dict[str, Any]] = []
     async for chunk in comm.stream():
-        if chunk.get("type") == "audio":
+        ctype = chunk.get("type")
+        if ctype == "audio":
             buf.extend(chunk["data"])
-    return bytes(buf) if len(buf) > 128 else None
+        elif ctype == "WordBoundary":
+            boundaries.append({
+                "offset_ms": int(chunk.get("offset", 0) / 10000),
+                "duration_ms": int(chunk.get("duration", 0) / 10000),
+                "text": str(chunk.get("text") or ""),
+            })
+    if len(buf) <= 128:
+        return None
+    return bytes(buf), boundaries
 
 
-def _synthesize_edge_sync(text: str, language: LangCode) -> Optional[tuple[bytes, str]]:
+def _synthesize_edge_sync(text: str, language: LangCode, speed_mul: float = 1.0) -> Optional[Tuple[bytes, str, List[Dict[str, Any]]]]:
     global _EDGE_COOLDOWN_UNTIL
     if time.monotonic() < _EDGE_COOLDOWN_UNTIL:
         return None
@@ -393,11 +421,12 @@ def _synthesize_edge_sync(text: str, language: LangCode) -> Optional[tuple[bytes
         try:
             loop = asyncio.new_event_loop()
             try:
-                audio = loop.run_until_complete(asyncio.wait_for(_run_edge_tts(text, cfg), timeout=6.0))
+                out = loop.run_until_complete(asyncio.wait_for(_run_edge_tts(text, cfg, speed_mul=speed_mul), timeout=6.0))
             finally:
                 loop.close()
-            if audio:
-                return audio, cfg["voice"]
+            if out:
+                audio, boundaries = out
+                return audio, cfg["voice"], boundaries
         except Exception as exc:
             logger.warning("Cloud neural voice %s skipped cleanly: %s", cfg["voice"], type(exc).__name__)
     # Back off 90s when Edge network is unreachable so subsequent turns switch locally in 0ms
@@ -405,7 +434,29 @@ def _synthesize_edge_sync(text: str, language: LangCode) -> Optional[tuple[bytes
     return None
 
 
-def _store_tts_cache(cache_key: tuple[str, str], res: VoiceSynthesisResult) -> VoiceSynthesisResult:
+def _finalize_with_visemes(
+    res: VoiceSynthesisResult,
+    spoken_text: str,
+    language: LangCode,
+    word_boundaries: Optional[List[Dict[str, Any]]] = None,
+) -> VoiceSynthesisResult:
+    if res.ok and res.audio_bytes:
+        try:
+            dur, cues = align_visemes_to_audio(
+                spoken_text,
+                res.audio_bytes,
+                language=language,
+                kokoro_engine=_KOKORO_ENGINE,
+                word_boundaries=word_boundaries,
+            )
+            res.duration_ms = dur
+            res.visemes = cues
+        except Exception as exc:
+            logger.debug("Viseme alignment skipped: %s", type(exc).__name__)
+    return res
+
+
+def _store_tts_cache(cache_key: Tuple[str, str, float], res: VoiceSynthesisResult) -> VoiceSynthesisResult:
     if res.ok and res.audio_bytes and len(cache_key[1]) <= 240:
         with _TTS_CACHE_LOCK:
             if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
@@ -415,20 +466,21 @@ def _store_tts_cache(cache_key: tuple[str, str], res: VoiceSynthesisResult) -> V
     return res
 
 
-def synthesize_speech(text: str, language: LangCode = "en") -> VoiceSynthesisResult:
+def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) -> VoiceSynthesisResult:
     """
-    Synthesizes real neural mature male baritone audio cleanly:
-    0) Instant in-memory LRU Cache (<2ms for greetings, acks & frequent phrases)
-    1) ElevenLabs (if configured, over persistent HTTP pool)
-    2) OpenAI Onyx (if configured, over persistent HTTP pool)
-    3) Edge Neural / Kokoro-ONNX Local Baritone (bm_daniel EN / hm_omega HI)
+    Synthesizes natural neural mature male baritone audio + phoneme-aligned 15-viseme timeline:
+    0) Instant in-memory LRU Cache (<2ms for greetings, acks & recurring phrases)
+    1) ElevenLabs (if configured)
+    2) OpenAI Onyx (if configured)
+    3) Edge Neural (with exact WordBoundary timings) / Kokoro-ONNX Local Baritone (EN/HI/offline GU IPA)
     """
     t0 = time.perf_counter()
+    speed_norm = round(max(0.75, min(1.25, float(speed or 1.0))), 2)
     spoken_text = sanitize_for_speech(text, language=language)[:2200]
     if not spoken_text:
         return VoiceSynthesisResult(ok=False, provider="none", content_type="application/json")
 
-    cache_key = (language, spoken_text)
+    cache_key = (language, spoken_text, speed_norm)
     with _TTS_CACHE_LOCK:
         cached = _TTS_CACHE.get(cache_key)
         if cached and cached.audio_bytes:
@@ -438,6 +490,8 @@ def synthesize_speech(text: str, language: LangCode = "en") -> VoiceSynthesisRes
                 content_type=cached.content_type,
                 audio_bytes=cached.audio_bytes,
                 latency_ms=int((time.perf_counter() - t0) * 1000),
+                duration_ms=cached.duration_ms,
+                visemes=cached.visemes,
             )
 
     client = _get_http_client()
@@ -457,13 +511,18 @@ def synthesize_speech(text: str, language: LangCode = "en") -> VoiceSynthesisRes
                 timeout=16.0,
             )
             if r.status_code == 200 and r.content:
-                return _store_tts_cache(cache_key, VoiceSynthesisResult(
-                    ok=True,
-                    provider="elevenlabs",
-                    content_type="audio/mpeg",
-                    audio_bytes=r.content,
-                    latency_ms=int((time.perf_counter() - t0) * 1000),
-                ))
+                res = _finalize_with_visemes(
+                    VoiceSynthesisResult(
+                        ok=True,
+                        provider="elevenlabs",
+                        content_type="audio/mpeg",
+                        audio_bytes=r.content,
+                        latency_ms=int((time.perf_counter() - t0) * 1000),
+                    ),
+                    spoken_text,
+                    language,
+                )
+                return _store_tts_cache(cache_key, res)
         except Exception as exc:
             logger.warning("ElevenLabs error: %s", type(exc).__name__)
 
@@ -476,67 +535,112 @@ def synthesize_speech(text: str, language: LangCode = "en") -> VoiceSynthesisRes
                     "model": VOICE_CONFIG["openai"]["model"],
                     "voice": VOICE_CONFIG["openai"]["voice"],
                     "input": spoken_text,
+                    "speed": speed_norm,
                     "response_format": "mp3",
                 },
                 timeout=16.0,
             )
             if r.status_code == 200 and r.content:
-                return _store_tts_cache(cache_key, VoiceSynthesisResult(
-                    ok=True,
-                    provider=f"openai_{VOICE_CONFIG['openai']['voice']}",
-                    content_type="audio/mpeg",
-                    audio_bytes=r.content,
-                    latency_ms=int((time.perf_counter() - t0) * 1000),
-                ))
+                res = _finalize_with_visemes(
+                    VoiceSynthesisResult(
+                        ok=True,
+                        provider=f"openai_{VOICE_CONFIG['openai']['voice']}",
+                        content_type="audio/mpeg",
+                        audio_bytes=r.content,
+                        latency_ms=int((time.perf_counter() - t0) * 1000),
+                    ),
+                    spoken_text,
+                    language,
+                )
+                return _store_tts_cache(cache_key, res)
         except Exception as exc:
             logger.warning("OpenAI TTS error: %s", type(exc).__name__)
 
     # Hinglish & Gujlish prefer Indian-accent neural voice when online, switching to local Kokoro in 0ms when offline
     if language in {"hinglish", "gujlish", "mixed"}:
-        edge_mixed = _synthesize_edge_sync(spoken_text, language)
+        edge_mixed = _synthesize_edge_sync(spoken_text, language, speed_mul=speed_norm)
         if edge_mixed:
-            audio_bytes, voice_id = edge_mixed
-            return _store_tts_cache(cache_key, VoiceSynthesisResult(
+            audio_bytes, voice_id, boundaries = edge_mixed
+            res = _finalize_with_visemes(
+                VoiceSynthesisResult(
+                    ok=True,
+                    provider=f"edge_neural:{voice_id}",
+                    content_type="audio/mpeg",
+                    audio_bytes=audio_bytes,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                ),
+                spoken_text,
+                language,
+                word_boundaries=boundaries,
+            )
+            return _store_tts_cache(cache_key, res)
+        wav_bytes = _synthesize_kokoro(spoken_text, "en", speed_mul=speed_norm)
+        if wav_bytes:
+            res = _finalize_with_visemes(
+                VoiceSynthesisResult(
+                    ok=True,
+                    provider="kokoro_local:bm_daniel",
+                    content_type="audio/wav",
+                    audio_bytes=wav_bytes,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                ),
+                spoken_text,
+                "en",
+            )
+            return _store_tts_cache(cache_key, res)
+
+    # Local offline neural voice for English & Hindi (zero network latency spikes)
+    kokoro_key: LangCode = "en" if language == "auto" else language
+    if kokoro_key in VOICE_CONFIG["kokoro_local"]["voices"]:
+        wav_bytes = _synthesize_kokoro(spoken_text, kokoro_key, speed_mul=speed_norm)
+        if wav_bytes:
+            v_id = VOICE_CONFIG["kokoro_local"]["voices"][kokoro_key]["voice"]
+            res = _finalize_with_visemes(
+                VoiceSynthesisResult(
+                    ok=True,
+                    provider=f"kokoro_local:{v_id}",
+                    content_type="audio/wav",
+                    audio_bytes=wav_bytes,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                ),
+                spoken_text,
+                kokoro_key,
+            )
+            return _store_tts_cache(cache_key, res)
+
+    edge_res = _synthesize_edge_sync(spoken_text, language, speed_mul=speed_norm)
+    if edge_res:
+        audio_bytes, voice_id, boundaries = edge_res
+        res = _finalize_with_visemes(
+            VoiceSynthesisResult(
                 ok=True,
                 provider=f"edge_neural:{voice_id}",
                 content_type="audio/mpeg",
                 audio_bytes=audio_bytes,
                 latency_ms=int((time.perf_counter() - t0) * 1000),
-            ))
-        wav_bytes = _synthesize_kokoro(spoken_text, "en")
-        if wav_bytes:
-            return _store_tts_cache(cache_key, VoiceSynthesisResult(
-                ok=True,
-                provider="kokoro_local:bm_daniel",
-                content_type="audio/wav",
-                audio_bytes=wav_bytes,
-                latency_ms=int((time.perf_counter() - t0) * 1000),
-            ))
+            ),
+            spoken_text,
+            language,
+            word_boundaries=boundaries,
+        )
+        return _store_tts_cache(cache_key, res)
 
-    # Local offline neural voice (English & Hindi: zero network latency spikes, consistent baritone)
-    kokoro_key: LangCode = "en" if language == "auto" else language
-    if kokoro_key in VOICE_CONFIG["kokoro_local"]["voices"]:
-        wav_bytes = _synthesize_kokoro(spoken_text, kokoro_key)
+    # Guaranteed offline phonetic fallback for Gujarati when Edge neural network is unavailable
+    if language == "gu":
+        wav_bytes = _synthesize_kokoro(spoken_text, "gu", speed_mul=speed_norm)
         if wav_bytes:
-            v_id = VOICE_CONFIG["kokoro_local"]["voices"][kokoro_key]["voice"]
-            return _store_tts_cache(cache_key, VoiceSynthesisResult(
-                ok=True,
-                provider=f"kokoro_local:{v_id}",
-                content_type="audio/wav",
-                audio_bytes=wav_bytes,
-                latency_ms=int((time.perf_counter() - t0) * 1000),
-            ))
-
-    edge_res = _synthesize_edge_sync(spoken_text, language)
-    if edge_res:
-        audio_bytes, voice_id = edge_res
-        return _store_tts_cache(cache_key, VoiceSynthesisResult(
-            ok=True,
-            provider=f"edge_neural:{voice_id}",
-            content_type="audio/mpeg",
-            audio_bytes=audio_bytes,
-            latency_ms=int((time.perf_counter() - t0) * 1000),
-        ))
+            res = _finalize_with_visemes(
+                VoiceSynthesisResult(
+                    ok=True,
+                    provider="kokoro_local:hm_omega_gu",
+                    content_type="audio/wav",
+                    audio_bytes=wav_bytes,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                ),
+                spoken_text,
+                "gu",
+            )
+            return _store_tts_cache(cache_key, res)
 
     return VoiceSynthesisResult(
         ok=False,

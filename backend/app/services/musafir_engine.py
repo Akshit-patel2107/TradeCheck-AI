@@ -329,11 +329,164 @@ def _detect_conversation_expression(
     )
     if has_risk:
         return "serious"
-    if intents & {"incoterms", "gst_calculation", "import_duty", "hs_code", "ebrc", "profitability", "import_workflow"}:
+    if intents & {"incoterms", "gst_calculation", "import_duty", "hs_code", "ebrc", "profitability", "import_workflow", "market_opportunity", "certification_check"} or tool_context.get("guidance_card"):
         return "explanatory"
-    if any(k in low for k in ["good to hear", "ready whenever", "none of your", "no delayed", "bilkul theek", "majama", "created operational task", "all core"]):
+    if any(k in low for k in ["hi, i'm musafir", "good to hear", "ready whenever", "none of your", "no delayed", "bilkul theek", "majama", "created operational task", "all core"]):
         return "happy"
     return "attentive"
+
+
+_ETHICS_VIOLATION_PATTERNS = [
+    r"\bunder[\s-]?invoic",
+    r"\bover[\s-]?invoic",
+    r"\bfake\s+(?:invoice|certificate|coo|origin|lc|letter of credit|document|stamp)\b",
+    r"\bmanipulat(?:e|ing)\s+hs\s*code",
+    r"\bwrong\s+hs\s*code\s+to\s+(?:save|avoid|evade)",
+    r"\bevade\s+(?:customs|duty|tax|sanction)",
+    r"\bsanctions?\s+evasion\b",
+    r"\bsmuggl",
+    r"\bfalse\s+origin\b",
+]
+
+_PRODUCT_CATALOG_HINTS: Tuple[Tuple[Tuple[str, ...], str, str, str], ...] = (
+    (("ceramic", "tile", "tiles", "porcelain", "vitrified"), "Ceramic & Porcelain Tiles", "690721 (6-digit HS) / ITC-HS 69072100", "CE Marking (CPR EU 305/2011 / EN 14411) for EU/Germany, commercial invoice, packing list, REX statement / Certificate of Origin."),
+    (("spice", "spices", "turmeric", "haldi", "masala", "cumin", "rice", "basmati", "food"), "Indian Spices & Agri Foodstuffs", "0910 / 1006 (6-digit HS)", "Spices Board CRES / APEDA registration, FSSAI compliance, Phytosanitary Certificate, Plant Quarantine NOC, and destination food safety testing (EU MRL / US FDA / UAE MoIAT)."),
+    (("cotton", "textile", "garment", "apparel", "shirt", "fabric", "kapas", "kapda"), "Cotton Textiles & Garments", "5208 / 6109 / 6205 (6-digit HS)", "AEPC/TEXPROCIL RCMC, fiber composition & care labeling, Azo-free dye test report, and FTA Rules of Origin (CoO) for duty preference."),
+    (("flange", "steel", "stainless", "pipe", "valve", "engineering"), "Stainless Steel & Industrial Fittings", "730721 (6-digit HS)", "Mill Test Certificate (EN 10204 3.1), PED pressure compliance for EU/Germany, EEPC RCMC, and alloy grade declaration."),
+    (("pharma", "medicine", "tablet", "api", "drug"), "Pharmaceuticals & APIs", "3003 / 3004 (6-digit HS)", "Pharmexcil RCMC, WHO-GMP / COPP, CDSCO export NOC where controlled, and destination drug regulator registration (BfArM / FDA / MHRA)."),
+    (("electronics", "pcb", "charger", "led", "machinery", "motor"), "Electronics & Industrial Machinery", "84xx / 85xx (6-digit HS)", "For imports into India: BIS CRS safety registration, WPC ETA (if wireless), and RoHS/EPR compliance; for EU/Germany exports: CE Marking & LVD/EMC compliance."),
+)
+
+
+def _check_ethics_guard(raw_low: str, style: str) -> Optional[str]:
+    for pat in _ETHICS_VIOLATION_PATTERNS:
+        if re.search(pat, raw_low):
+            return _localize_summary(
+                style,
+                "I cannot assist with under-invoicing, false origin declarations, HS code manipulation, fake documents, or evading customs/sanctions. Those trigger severe customs penalties and FEMA/RBI action. Instead, I can help you reduce legitimate landed costs using FTA Rules of Origin, RoDTEP, Duty Drawback, or Advance Authorisation.",
+                "मैं कम मूल्य का इनवॉइस (under-invoicing), गलत HS Code, नकली दस्तावेज़ या कस्टम शुल्क चोरी में मदद नहीं कर सकता—इससे कस्टम और RBI/FEMA के गंभीर मामले बनते हैं। इसके बजाय हम FTA Rules of Origin, RoDTEP और Duty Drawback से कानूनी रूप से लागत कम कर सकते हैं।",
+                "હું under-invoicing, ખોટો HS Code, નકલી દસ્તાવેજો કે કસ્ટમ્સ ચોરીમાં મદદ કરી શકતો નથી. આનાથી ભારે દંડ અને કાયદેસરની કાર્યવાહી થઈ શકે છે. તેના બદલે આપણે FTA, RoDTEP કે Duty Drawback થી કાયદેસર ફાયદો મેળવી શકીએ.",
+                "Main under-invoicing, fake documents, galat HS Code ya customs duty evasion mein madad nahi kar sakta—isse serious customs penalty aur RBI/FEMA action ho sakta hai. Legal tareeke se cost bachane ke liye hum FTA Rules of Origin, RoDTEP aur Duty Drawback check kar sakte hain.",
+                "Hu under-invoicing, khota documents, HS Code manipulation ke duty evasion ma madad nahi kari shaku. Legal rite kharch ghatadva mate aapde FTA Rules of Origin, RoDTEP ane Duty Drawback check kari shakye.",
+            )
+    return None
+
+
+def _extract_active_trade_context(
+    prior_msgs: List[MusafirMessage],
+    user_text: str,
+    nlp: MultilingualAnalysis,
+) -> Dict[str, Optional[str]]:
+    """Maintains structured product/country/direction context across turns without asking twice."""
+    product: Optional[str] = None
+    country: Optional[str] = nlp.countries_mentioned[0] if nlp.countries_mentioned else None
+    for c in nlp.countries_mentioned:
+        if c.lower() != "india":
+            country = c
+            break
+
+    direction = "import" if any(k in nlp.normalized_text.lower() for k in ["import", "bill of entry", "from china"]) else "export"
+    combined_now = f"{user_text.lower()} {nlp.normalized_text.lower()}"
+    for kws, label, _, _ in _PRODUCT_CATALOG_HINTS:
+        if any(k in combined_now for k in kws):
+            product = label
+            break
+
+    # Backfill missing context from recent prior user messages in this conversation
+    for pm in reversed(prior_msgs[-6:]):
+        if pm.role != "user":
+            continue
+        p_low = pm.content.lower()
+        p_nlp = detect_multilingual_profile(pm.content, preferred_mode="auto")
+        if not product:
+            for kws, label, _, _ in _PRODUCT_CATALOG_HINTS:
+                if any(k in p_low or k in p_nlp.normalized_text.lower() for k in kws):
+                    product = label
+                    break
+        if not country:
+            for c in p_nlp.countries_mentioned:
+                if c.lower() != "india":
+                    country = c
+                    break
+        if "import" in p_low and direction == "export":
+            direction = "import"
+        if product and country:
+            break
+
+    return {"product": product, "country": country, "direction": direction}
+
+
+def _market_and_compliance_guidance(
+    style: str,
+    raw_low: str,
+    norm_low: str,
+    active_ctx: Dict[str, Optional[str]],
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """
+    Handles market scope inquiries ('Germany mein tiles ka scope hai?') and follow-up
+    certification/compliance questions ('What about certification?') cleanly with honest source labels.
+    """
+    product = active_ctx.get("product")
+    country = active_ctx.get("country")
+
+    asks_scope = any(k in raw_low for k in ["scope", "demand", "market", "opportunity", "export business start", "buyers find"]) or (
+        ("export" in raw_low or "bhejna" in raw_low or "karva" in raw_low) and bool(country) and bool(product)
+    )
+    asks_cert = any(k in raw_low or k in norm_low for k in ["certif", "regulation", "compliance rule", "requirements", "ce mark", "fda", "bis", "standard"])
+
+    prod_info = next((item for item in _PRODUCT_CATALOG_HINTS if item[1] == product), None)
+    hs_hint = prod_info[2] if prod_info else "confirm exact 8-digit ITC-HS before quoting"
+    cert_hint = prod_info[3] if prod_info else "confirm mandatory destination technical standards, IEC, RCMC, and Rules of Origin"
+
+    if asks_scope and (country or product):
+        mkt = country or "target export markets"
+        prd = product or "your product"
+        text = _localize_summary(
+            style,
+            f"Looking practically at exporting {prd} to {mkt} (GENERAL GUIDANCE — live UN Comtrade / buyer API not connected): check destination demand & price benchmarks ({hs_hint}), verify buyer standards ({cert_hint}), calculate CIF/FOB landed cost with ocean freight, and confirm buyer credit terms before sampling. Want me to map your next 3 target markets or calculate landed price?",
+            f"{mkt} में {prd} के एक्सपोर्ट अवसर को व्यावहारिक रूप से देखें (GENERAL GUIDANCE): पहले {hs_hint} पर मौजूदा टैरिफ और प्रतिस्पर्धी देशों की कीमत देखें, डेस्टिनेशन मानक ({cert_hint}) जांचें, और FOB/CIF लागत निकालकर असली बायर वेरीफाई करें।",
+            f"{mkt} માં {prd} એક્સપોર્ટના સ્કોપ માટે (GENERAL GUIDANCE): પહેલા {hs_hint} મુજબ ટેરિફ અને ડિમાન્ડ તપાસો, જરૂરી સર્ટિફિકેશન ({cert_hint}) ચકાસો અને ફ્રેઇટ સાથે FOB/CIF કિંમતની ગણતરી કરો.",
+            f"Achha, {mkt} mein {prd} ke export scope ko practically dekhte hain (GENERAL GUIDANCE — live UN Comtrade connected nahi hai): sabse pehle {hs_hint} ke against buyer demand aur competition check karein, destination standards ({cert_hint}) verify karein, aur freight ke saath CIF landed margin calculate karein. Aapke paas price target hai?",
+            f"{mkt} ma {prd} na export scope mate (GENERAL GUIDANCE — live market API connected nathi): pehla {hs_hint} mujab demand ane competitor pricing jovo, {cert_hint} check karo, ane ocean freight sathe CIF landed margin ganiye.",
+        )
+        card = {
+            "kind": "market_snapshot",
+            "title": f"Market Scope · {prd} → {mkt}",
+            "tone": "info",
+            "href": "/app/intelligence",
+            "metrics": [
+                {"label": "HS Reference", "value": hs_hint.split("(")[0].strip()},
+                {"label": "Key Entry Rule", "value": "Standards & CoO Check"},
+                {"label": "Verification", "value": "GENERAL GUIDANCE"},
+            ],
+        }
+        return text, card
+
+    if asks_cert and (country or product):
+        mkt = country or "your destination country"
+        prd = product or "this product"
+        text = _localize_summary(
+            style,
+            f"For exporting {prd} from India to {mkt} (GENERAL GUIDANCE — confirm final buyer & customs broker checklist): key requirements typically cover {cert_hint}. Make sure your exporter IEC, LUT/IGST option, Commercial Invoice, Packing List, and Shipping Bill descriptions match your product specs cleanly.",
+            f"भारत से {mkt} में {prd} एक्सपोर्ट के लिए (GENERAL GUIDANCE): मुख्य दस्तावेज़ और नियम आमतौर पर {cert_hint} पर निर्भर करते हैं। सटीक सर्टिफिकेट लिस्ट अपने लाइसेंस प्राप्त CHA और बायर से कन्फर्म करें।",
+            f"ભારતથી {mkt} માં {prd} એક્સપોર્ટ માટે (GENERAL GUIDANCE): મુખ્ય નિયમો અને સર્ટિફિકેશન {cert_hint} પર આધારિત હોય છે. અંતિમ યાદી CHA અને બાયર સાથે કન્ફર્મ કરો.",
+            f"{prd} ko India se {mkt} export karne ke liye certification & compliance checklist (GENERAL GUIDANCE): ismein {cert_hint} shamil hote hain. Final submission se pehle CHA aur buyer ke PO se confirm karein.",
+            f"{prd} ne {mkt} export karva mate certification checklist (GENERAL GUIDANCE): aama {cert_hint} check karvu jaruri chhe. Final confirmation CHA ane buyer sathe karo.",
+        )
+        card = {
+            "kind": "compliance",
+            "title": f"Compliance · {prd} ({mkt})",
+            "tone": "warn",
+            "href": "/app/compliance",
+            "metrics": [
+                {"label": "Corridor", "value": f"India → {mkt}"},
+                {"label": "HS Ref", "value": hs_hint.split("(")[0].strip()},
+                {"label": "Status", "value": "Confirm Mandatory vs Conditional"},
+            ],
+        }
+        return text, card
+
+    return None, None
 
 
 def _build_intelligence_panel(tool_context: Dict[str, Any], intents: set[str]) -> List[Dict[str, Any]]:
@@ -343,7 +496,12 @@ def _build_intelligence_panel(tool_context: Dict[str, Any], intents: set[str]) -
     """
     cards: List[Dict[str, Any]] = []
 
-    if "shipments" in tool_context:
+    if tool_context.get("guidance_card"):
+        cards.append(tool_context["guidance_card"])
+
+    if "shipments" in tool_context and (
+        "shipments" in intents or "customs_clearance" in intents or (tool_context["shipments"] or {}).get("total", 0) > 0
+    ):
         sd = tool_context["shipments"]
         delayed = sd.get("delayed") or []
         latest = sd.get("latest")
@@ -432,6 +590,9 @@ def _build_intelligence_panel(tool_context: Dict[str, Any], intents: set[str]) -
                 {"label": "Approvals", "value": str(ov["pending_approvals"])},
             ],
         })
+
+    if not cards and tool_context.get("guidance_card"):
+        cards.append(tool_context["guidance_card"])
 
     if not cards and ("gst_calculation" in intents or "import_duty" in intents or "incoterms" in intents):
         cards.append({
@@ -708,6 +869,111 @@ def run_musafir_turn(
 
     recent_ctx_blob = " ".join(m["content"].lower() for m in history[-4:])
     is_pure_switch = bool(nlp.explicit_switch_requested) and len(intents) == 0 and bool(prior_msgs)
+    active_ctx = _extract_active_trade_context(prior_msgs, user_text, nlp)
+    if active_ctx.get("product") or active_ctx.get("country"):
+        tool_context["active_trade_memory"] = active_ctx
+
+    # Voice-first pace & length commands (Part 4.5)
+    speech_speed = 1.0
+    if any(k in low for k in ["speak slower", "slower", "dhire bolo", "dhime bolo"]):
+        speech_speed = 0.84
+        slow_msg = _localize_summary(
+            style,
+            "Got it, I'll slow down my pace. What would you like me to clarify?",
+            "ठीक है, मैं थोड़ा आराम से बोलूँगा। बताइए क्या समझाऊँ?",
+            "બરાબર, હું થોડું ધીમે બોલીશ. શું સમજાવું તે કહો?",
+            "Theek hai, main thoda slow bolunga. Bataiye kya clear karun?",
+            "Barabar, hu thodu dhime bolish. Bolo shu samjavu?",
+        )
+        assistant_msg = MusafirMessage(
+            organisation_id=ctx.organisation.id,
+            conversation_id=conv.id,
+            role="assistant",
+            language=style,
+            content=slow_msg,
+            input_mode="text",
+            tool_calls_log=[],
+            citations=[],
+            pending_approval_id=None,
+            provider_used="voice_control",
+        )
+        assistant_msg.tts_language = nlp.tts_language
+        assistant_msg.detected_language = nlp.detected_style
+        assistant_msg.is_code_mixed = nlp.is_code_mixed
+        assistant_msg.response_style = style
+        assistant_msg.explicit_switch = None
+        assistant_msg.expression = "attentive"
+        assistant_msg.intelligence_panel = []
+        assistant_msg.ack_text = None
+        assistant_msg.speech_speed = speech_speed
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(assistant_msg)
+        return assistant_msg
+
+    if any(k in low for k in ["short answer", "briefly", "tunk ma", "short mein"]) and prior_msgs:
+        prev_asst = next((m.content for m in reversed(prior_msgs) if m.role == "assistant"), "")
+        short_reply = prev_asst.split("\n")[0][:190] if prev_asst else _localize_summary(
+            style,
+            "Here's the quick takeaway: check HS code, compliance standards, and document consistency before dispatch.",
+            "संक्षेप में: शिपमेंट से पहले HS Code, नियम और सभी दस्तावेज़ मिला लें।",
+            "ટૂંકમાં: ડિસ્પેચ પહેલા HS Code, નિયમો અને ડોક્યુમેન્ટ મેચ કરી લો.",
+            "Short mein: dispatch se pehle HS Code, compliance aur saare documents match kar lein.",
+            "Tunk ma: dispatch pehla HS Code, rules ane badha documents match kari lo.",
+        )
+        assistant_msg = MusafirMessage(
+            organisation_id=ctx.organisation.id,
+            conversation_id=conv.id,
+            role="assistant",
+            language=style,
+            content=short_reply,
+            input_mode="text",
+            tool_calls_log=[],
+            citations=[],
+            pending_approval_id=None,
+            provider_used="voice_control",
+        )
+        assistant_msg.tts_language = nlp.tts_language
+        assistant_msg.detected_language = nlp.detected_style
+        assistant_msg.is_code_mixed = nlp.is_code_mixed
+        assistant_msg.response_style = style
+        assistant_msg.explicit_switch = None
+        assistant_msg.expression = "attentive"
+        assistant_msg.intelligence_panel = []
+        assistant_msg.ack_text = None
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(assistant_msg)
+        return assistant_msg
+
+    # Trade Compliance & Ethics Guard (Part 14)
+    ethics_refusal = _check_ethics_guard(low, style)
+    if ethics_refusal:
+        assistant_msg = MusafirMessage(
+            organisation_id=ctx.organisation.id,
+            conversation_id=conv.id,
+            role="assistant",
+            language=style,
+            content=ethics_refusal,
+            input_mode="text",
+            tool_calls_log=[{"tool": "ethics_compliance_guard", "status": "refused"}],
+            citations=[{"source": "Customs Act / FEMA / RBI", "detail": "Compliance Safeguard"}],
+            pending_approval_id=None,
+            provider_used="compliance_guard",
+        )
+        assistant_msg.tts_language = nlp.tts_language
+        assistant_msg.detected_language = nlp.detected_style
+        assistant_msg.is_code_mixed = nlp.is_code_mixed
+        assistant_msg.response_style = style
+        assistant_msg.explicit_switch = None
+        assistant_msg.expression = "serious"
+        assistant_msg.intelligence_panel = []
+        assistant_msg.ack_text = None
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(assistant_msg)
+        return assistant_msg
+
     is_pure_greeting = (
         not is_pure_switch
         and len(intents) == 0
@@ -720,13 +986,25 @@ def run_musafir_turn(
     )
 
     if is_pure_greeting:
-        greeting_reply = _localize_summary(
-            style,
-            "Hey! Good to hear from you. What would you like to explore today?",
-            "नमस्ते! आपसे बात करके अच्छा लगा। बताइए, आज क्या देखना चाहेंगे?",
-            "નમસ્તે! તમારી સાથે વાત કરીને આનંદ થયો. બોલો, આજે શું તપાસવું છે?",
-            "Namaste! Boliye, aaj aapke shipments, invoices ya compliance mein kya check karein?",
-            "Namaste! Bolo, aaje tamara shipments, invoices ke documents ma shu check kariye?",
+        is_returning = len(prior_msgs) >= 1
+        greeting_reply = (
+            _localize_summary(
+                style,
+                "Good to hear from you again. What trade question or shipment should we look into?",
+                "फिर से बात करके अच्छा लगा। बताइए, अभी किस ट्रेड या शिपमेंट पर काम करें?",
+                "ફરી વાત કરીને આનંદ થયો. બોલો, અત્યારે કયા ટ્રેડ કે શિપમેન્ટ પર કામ કરીએ?",
+                "Phir se milke achha laga! Bataiye, abhi kis trade ya shipment par kaam karein?",
+                "Fari maline aanand thayo! Bolo, haal kaya trade ke shipment par kaam kariye?",
+            )
+            if is_returning
+            else _localize_summary(
+                style,
+                "Hi, I'm Musafir. I can help with markets, export-import rules, landed costs, or your shipments. What would you like to work on today?",
+                "नमस्ते! मैं मुसाफ़िर हूँ। मैं अंतरराष्ट्रीय बाज़ार, एक्सपोर्ट-इम्पोर्ट नियम, लागत और शिपमेंट में आपकी मदद कर सकता हूँ। आज किस पर काम करना चाहेंगे?",
+                "નમસ્તે! હું મુસાફિર છું. આજે એક્સપોર્ટ-ઇમ્પોર્ટમાં શું સમજવું છે? પ્રોડક્ટ, માર્કેટ, કોસ્ટિંગ કે શિપમેન્ટ?",
+                "Namaste! Main Musafir hoon. Aaj export-import mein kya explore karna hai? Koi product idea, international market, costing ya shipment?",
+                "Namaste! Hu Musafir chhu. Aaje export-import ma shu explore karvu chhe? Product idea, market, costing ke shipment?",
+            )
         )
         assistant_msg = MusafirMessage(
             organisation_id=ctx.organisation.id,
@@ -1114,15 +1392,24 @@ def run_musafir_turn(
             if not parts or "gst_calculation" in intents or "import_duty" in intents or "hs_code" in intents or "import_workflow" in intents or any(k in norm_low for k in ["exporter", "calculate", "fob", "cif", "ebrc", "ucp"]):
                 parts.insert(0, concept_reply)
 
+        mkt_text, mkt_card = _market_and_compliance_guidance(style, low, norm_low, active_ctx)
+        if mkt_text:
+            if mkt_card:
+                tool_context["guidance_card"] = mkt_card
+            if not parts:
+                parts.append(mkt_text)
+            elif "documents_and_discrepancies" in tool_context and any(k in low for k in ["certif", "scope", "demand"]):
+                parts.insert(0, mkt_text)
+
         if not parts:
             if any(k in norm_low for k in ["how are you", "hello", "hi musafir", "namaste", "hey musafir", "kem cho", "kaise ho"]):
                 parts.append(_localize_summary(
                     style,
-                    "Hey! Good to hear from you. What would you like to explore today?",
-                    "नमस्ते! आपसे बात करके अच्छा लगा। बताइए, आज क्या देखना चाहेंगे?",
-                    "નમસ્તે! તમારી સાથે વાત કરીને આનંદ થયો. બોલો, આજે શું તપાસવું છે?",
-                    "Namaste! Boliye, aaj aapke shipments, invoices ya compliance mein kya check karein?",
-                    "Namaste! Bolo, aaje tamara shipments, invoices ke documents ma shu check kariye?",
+                    "Hi, I'm Musafir. I can help with markets, export-import rules, landed costs, or your shipments. What would you like to work on today?",
+                    "नमस्ते! मैं मुसाफ़िर हूँ। मैं अंतरराष्ट्रीय बाज़ार, एक्सपोर्ट-इम्पोर्ट नियम, लागत और शिपमेंट में आपकी मदद कर सकता हूँ। आज किस पर काम करना चाहेंगे?",
+                    "નમસ્તે! હું મુસાફિર છું. આજે એક્સપોર્ટ-ઇમ્પોર્ટમાં શું સમજવું છે? પ્રોડક્ટ, માર્કેટ, કોસ્ટિંગ કે શિપમેન્ટ?",
+                    "Namaste! Main Musafir hoon. Aaj export-import mein kya explore karna hai? Koi product idea, international market, costing ya shipment?",
+                    "Namaste! Hu Musafir chhu. Aaje export-import ma shu explore karvu chhe? Product idea, market, costing ke shipment?",
                 ))
             elif any(k in norm_low for k in ["tradecheck", "module", "feature", "can you do", "help", "madad"]):
                 parts.append(_localize_summary(
