@@ -30,7 +30,10 @@ import {
   IntelligenceDrawerPanel,
   type WorkspacePulseData,
 } from "@/components/musafir/IntelligenceDrawerPanel";
-import { VoiceAssistantStage } from "@/components/musafir/VoiceAssistantStage";
+import {
+  VoiceAssistantStage,
+  type TavusSessionStatus,
+} from "@/components/musafir/VoiceAssistantStage";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -172,6 +175,9 @@ export default function MusafirConsultantPage() {
   );
   const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null);
   const retryAttemptRef = useRef(0);
+  const [tavusStatus, setTavusStatus] = useState<TavusSessionStatus>("loading");
+  const [tavusConversationUrl, setTavusConversationUrl] = useState<string | null>(null);
+  const [tavusError, setTavusError] = useState<string | null>(null);
 
   const micSessionRef = useRef<MicRecorderSession | null>(null);
   const bargeInRef = useRef<BargeInMonitor | null>(null);
@@ -286,6 +292,48 @@ export default function MusafirConsultantPage() {
     return () => cancelAnimationFrame(raf);
   }, [stageState]);
 
+  const connectTavusSession = useCallback(async () => {
+    setTavusStatus("loading");
+    setTavusError(null);
+    try {
+      const resp = await fetch("/api/musafir/tavus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        conversation_url?: string | null;
+        fallback?: boolean;
+        error?: string;
+      };
+      if (resp.ok && data.conversation_url) {
+        setTavusConversationUrl(data.conversation_url);
+        setTavusStatus("connected");
+        setAvatarDisclosure("Live Tavus CVI digital human active.");
+        return;
+      }
+      if (data.fallback) {
+        setTavusConversationUrl(null);
+        setTavusStatus("fallback");
+        setAvatarDisclosure(
+          "Tavus API key not configured in .env.local — voice assistant fallback active."
+        );
+        return;
+      }
+      setTavusConversationUrl(null);
+      setTavusStatus("error");
+      setTavusError(data.error || "Could not start Tavus CVI session. Please retry.");
+    } catch {
+      setTavusConversationUrl(null);
+      setTavusStatus("error");
+      setTavusError("Unable to reach the Tavus session route. Please retry.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void connectTavusSession();
+  }, [connectTavusSession]);
+
   // Try connecting replaceable Digital Human Avatar provider with short-lived backend token
   const connectAvatarSession = useCallback(async () => {
     if (!activeOrg) return;
@@ -307,18 +355,12 @@ export default function MusafirConsultantPage() {
         retryAttemptRef.current = 0;
       } else {
         setVideoReady(false);
-        setAvatarDisclosure(
-          res.reason ||
-            payload.user_message ||
-            "External video avatar credentials not configured — using audio waveform."
-        );
       }
     } catch {
       setVideoReady(false);
       const attempt = Math.min(4, retryAttemptRef.current + 1);
       retryAttemptRef.current = attempt;
       const backoffSec = Math.min(30, 2 ** attempt);
-      setAvatarDisclosure("Avatar token service unreachable; audio voice mode remains active.");
       setRetryCountdownSec(backoffSec);
     }
   }, [activeOrg]);
@@ -1145,6 +1187,13 @@ export default function MusafirConsultantPage() {
               retryCountdownSec={retryCountdownSec}
               onRetryAvatar={() => void connectAvatarSession()}
               verificationStatus={verificationStatus}
+              tavusStatus={tavusStatus}
+              tavusConversationUrl={tavusConversationUrl}
+              tavusError={tavusError}
+              onRetryTavus={() => {
+                void connectTavusSession();
+                void connectAvatarSession();
+              }}
             />
           </div>
 

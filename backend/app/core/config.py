@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     HEYGEN_API_KEY: str = ""
     HEYGEN_AVATAR_ID: str = ""
     TAVUS_API_KEY: str = ""
+    TAVUS_PAL_ID: str = ""
+    TAVUS_FACE_ID: str = ""
     TAVUS_REPLICA_ID: str = ""
     TAVUS_PERSONA_ID: str = ""
     EXCHANGE_RATE_API_URL: str = ""

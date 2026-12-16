@@ -14,9 +14,11 @@ def evaluate_digital_human_providers() -> Dict[str, Any]:
     Production evaluation matrix & live readiness report across real-time digital human engines.
     Never claims external WebRTC video is connected without verified server credentials.
     """
+    tavus_face = settings.TAVUS_FACE_ID or settings.TAVUS_REPLICA_ID
+    tavus_pal = settings.TAVUS_PAL_ID or settings.TAVUS_PERSONA_ID
     simli_ready = bool(settings.SIMLI_API_KEY and settings.SIMLI_FACE_ID)
     heygen_ready = bool(settings.HEYGEN_API_KEY and settings.HEYGEN_AVATAR_ID)
-    tavus_ready = bool(settings.TAVUS_API_KEY and settings.TAVUS_REPLICA_ID)
+    tavus_ready = bool(settings.TAVUS_API_KEY and (tavus_face or tavus_pal))
 
     selected_provider = "local_phoneme_studio"
     if simli_ready:
@@ -65,7 +67,7 @@ def evaluate_digital_human_providers() -> Dict[str, Any]:
                 "latency_ms": "~500-800ms",
                 "multilingual_voice_compat": "Best for English turnkey CVI; higher cost & less custom Hinglish/Gujlish TTS control",
                 "cost_profile": "Paid CVI replica plan required",
-                "required_env": ["TAVUS_API_KEY", "TAVUS_REPLICA_ID"],
+                "required_env": ["TAVUS_API_KEY", "TAVUS_PAL_ID", "TAVUS_FACE_ID"],
             },
         },
     }
@@ -122,11 +124,19 @@ def create_realtime_avatar_session() -> Dict[str, Any]:
         except Exception as exc:
             logger.warning("HeyGen session error: %s", type(exc).__name__)
 
-    if settings.TAVUS_API_KEY and settings.TAVUS_REPLICA_ID:
+    tavus_face = settings.TAVUS_FACE_ID or settings.TAVUS_REPLICA_ID
+    tavus_pal = settings.TAVUS_PAL_ID or settings.TAVUS_PERSONA_ID
+    if settings.TAVUS_API_KEY and (tavus_face or tavus_pal):
         try:
-            payload: Dict[str, Any] = {"replica_id": settings.TAVUS_REPLICA_ID, "conversation_name": "MUSAFIR AI Session"}
-            if settings.TAVUS_PERSONA_ID:
+            payload: Dict[str, Any] = {"conversation_name": "MUSAFIR AI Session"}
+            if settings.TAVUS_PAL_ID:
+                payload["pal_id"] = settings.TAVUS_PAL_ID
+            elif settings.TAVUS_PERSONA_ID:
                 payload["persona_id"] = settings.TAVUS_PERSONA_ID
+            if settings.TAVUS_FACE_ID:
+                payload["face_id"] = settings.TAVUS_FACE_ID
+            elif settings.TAVUS_REPLICA_ID:
+                payload["replica_id"] = settings.TAVUS_REPLICA_ID
             r = httpx.post(
                 "https://tavusapi.com/v2/conversations",
                 headers={"x-api-key": settings.TAVUS_API_KEY},

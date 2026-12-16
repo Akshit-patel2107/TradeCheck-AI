@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle, Mic, RefreshCw, VideoOff, Volume2 } from "lucide-react";
+import { AlertCircle, Loader2, Mic, RefreshCw, VideoOff, Volume2 } from "lucide-react";
 import type { IAvatarProviderAdapter, VoiceStageState } from "@/lib/avatarAdapter";
+
+export type TavusSessionStatus = "loading" | "connected" | "error" | "fallback";
 
 interface VoiceAssistantStageProps {
   stageState: VoiceStageState;
@@ -15,6 +17,10 @@ interface VoiceAssistantStageProps {
   retryCountdownSec: number | null;
   onRetryAvatar: () => void;
   verificationStatus: string;
+  tavusStatus?: TavusSessionStatus;
+  tavusConversationUrl?: string | null;
+  tavusError?: string | null;
+  onRetryTavus?: () => void;
 }
 
 const STATE_STYLES: Record<
@@ -79,6 +85,10 @@ export function VoiceAssistantStage({
   retryCountdownSec,
   onRetryAvatar,
   verificationStatus,
+  tavusStatus = "fallback",
+  tavusConversationUrl = null,
+  tavusError = null,
+  onRetryTavus,
 }: VoiceAssistantStageProps) {
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -93,6 +103,7 @@ export function VoiceAssistantStage({
 
   const meta = STATE_STYLES[stageState] || STATE_STYLES.ready;
   const activeBands = audioBands.length === 24 ? audioBands : new Array(24).fill(0);
+  const retryHandler = onRetryTavus ?? onRetryAvatar;
   const orbScale = reducedMotion ? 1 : 1 + Math.min(0.14, audioEnergy * 0.16);
 
   return (
@@ -120,8 +131,72 @@ export function VoiceAssistantStage({
         </div>
       </div>
 
-      {/* Central Stage: Real Video Stream OR Branded Honest Voice Assistant Orb */}
-      {adapter.isVideoHuman && videoReady ? (
+      {/* Central Stage: Tavus CVI Live Video (loading / connected / error) OR Honest Voice Assistant Orb Fallback */}
+      {tavusStatus === "loading" ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex h-[240px] w-full max-w-2xl flex-col items-center justify-center gap-3 rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] px-4 text-center sm:h-[300px]"
+        >
+          <Loader2 className="h-8 w-8 animate-spin text-[#1769AA]" />
+          <div>
+            <p className="text-sm font-semibold text-[#172B3A]">
+              Connecting live Tavus CVI consultant...
+            </p>
+            <p className="mt-1 text-xs text-[#667789]">
+              Syncing MUSAFIR trade intelligence prompt and preparing video stream.
+            </p>
+          </div>
+        </div>
+      ) : tavusStatus === "connected" && tavusConversationUrl ? (
+        <div className="flex w-full max-w-3xl flex-col items-center gap-2">
+          <div className="relative h-[280px] w-full overflow-hidden rounded-xl border border-[#DFE6ED] bg-[#173B57] sm:h-[360px]">
+            <iframe
+              src={tavusConversationUrl}
+              title="MUSAFIR AI Live Tavus CVI Video"
+              allow="camera; microphone; fullscreen; display-capture; autoplay"
+              className="h-full w-full border-0"
+            />
+          </div>
+          <div className="flex w-full items-center justify-between px-1 text-[11px] text-[#667789]">
+            <span>Tavus CVI live video consultant session active</span>
+            <button
+              type="button"
+              onClick={retryHandler}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1769AA] hover:border-[#1769AA]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Reconnect Video
+            </button>
+          </div>
+        </div>
+      ) : tavusStatus === "error" ? (
+        <div
+          role="alert"
+          className="flex h-[230px] w-full max-w-xl flex-col items-center justify-center gap-3 rounded-xl border border-[#D85D5D]/40 bg-red-50/50 px-5 text-center sm:h-[260px]"
+        >
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#D85D5D] text-white">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <div className="max-w-md">
+            <p className="text-sm font-semibold text-[#172B3A]">
+              Tavus Video Session Unavailable
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#667789]">
+              {tavusError ||
+                "Could not establish the Tavus CVI conversation right now. You can retry below or continue using voice and text chat."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={retryHandler}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#1769AA] bg-[#1769AA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#173B57]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry Tavus Session
+          </button>
+        </div>
+      ) : adapter.isVideoHuman && videoReady ? (
         <div className="relative flex h-[280px] w-full max-w-xl items-center justify-center overflow-hidden rounded-xl border border-[#DFE6ED] bg-[#173B57] sm:h-[340px]">
           <video
             ref={videoRef}
@@ -206,7 +281,7 @@ export function VoiceAssistantStage({
             </span>
             <button
               type="button"
-              onClick={onRetryAvatar}
+              onClick={retryHandler}
               className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-semibold text-[#1769AA] hover:border-[#1769AA]"
             >
               <RefreshCw className="h-3 w-3" />
