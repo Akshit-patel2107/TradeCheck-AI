@@ -1,10 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle, Loader2, Mic, RefreshCw, VideoOff, Volume2 } from "lucide-react";
+import {
+  AlertCircle,
+  Loader2,
+  Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
+  RefreshCw,
+  VideoOff,
+  Volume2,
+} from "lucide-react";
 import type { IAvatarProviderAdapter, VoiceStageState } from "@/lib/avatarAdapter";
+import type { TavusSessionStatus } from "@/lib/useTavusDailyAvatar";
 
-export type TavusSessionStatus = "loading" | "connected" | "error" | "fallback";
+export type { TavusSessionStatus };
 
 interface VoiceAssistantStageProps {
   stageState: VoiceStageState;
@@ -18,9 +29,17 @@ interface VoiceAssistantStageProps {
   onRetryAvatar: () => void;
   verificationStatus: string;
   tavusStatus?: TavusSessionStatus;
-  tavusConversationUrl?: string | null;
+  tavusRemoteVideoReady?: boolean;
+  tavusMicMuted?: boolean;
+  tavusAudioBlocked?: boolean;
   tavusError?: string | null;
-  onRetryTavus?: () => void;
+  tavusVideoRef?: React.RefObject<HTMLVideoElement | null>;
+  tavusAudioRef?: React.RefObject<HTMLAudioElement | null>;
+  onSyncTavusMedia?: () => void;
+  onStartTavus?: () => void;
+  onEndTavus?: () => void;
+  onToggleTavusMute?: () => void;
+  onUnlockTavusAudio?: () => void;
 }
 
 const STATE_STYLES: Record<
@@ -86,9 +105,17 @@ export function VoiceAssistantStage({
   onRetryAvatar,
   verificationStatus,
   tavusStatus = "fallback",
-  tavusConversationUrl = null,
+  tavusRemoteVideoReady = false,
+  tavusMicMuted = false,
+  tavusAudioBlocked = false,
   tavusError = null,
-  onRetryTavus,
+  tavusVideoRef,
+  tavusAudioRef,
+  onSyncTavusMedia,
+  onStartTavus,
+  onEndTavus,
+  onToggleTavusMute,
+  onUnlockTavusAudio,
 }: VoiceAssistantStageProps) {
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -101,10 +128,15 @@ export function VoiceAssistantStage({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
+  useEffect(() => {
+    onSyncTavusMedia?.();
+  }, [onSyncTavusMedia, tavusStatus, tavusRemoteVideoReady]);
+
   const meta = STATE_STYLES[stageState] || STATE_STYLES.ready;
   const activeBands = audioBands.length === 24 ? audioBands : new Array(24).fill(0);
-  const retryHandler = onRetryTavus ?? onRetryAvatar;
+  const startHandler = onStartTavus ?? onRetryAvatar;
   const orbScale = reducedMotion ? 1 : 1 + Math.min(0.14, audioEnergy * 0.16);
+  const isCustomTavusStage = tavusStatus === "loading" || tavusStatus === "connected";
 
   return (
     <section
@@ -131,78 +163,144 @@ export function VoiceAssistantStage({
         </div>
       </div>
 
-      {/* Central Stage: Tavus CVI Live Video (loading / connected / error) OR Honest Voice Assistant Orb Fallback */}
-      {tavusStatus === "loading" ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex h-[240px] w-full max-w-2xl flex-col items-center justify-center gap-3 rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] px-4 text-center sm:h-[300px]"
-        >
-          <Loader2 className="h-8 w-8 animate-spin text-[#1769AA]" />
-          <div>
-            <p className="text-sm font-semibold text-[#172B3A]">
-              Connecting live Tavus CVI consultant...
-            </p>
-            <p className="mt-1 text-xs text-[#667789]">
-              Syncing MUSAFIR trade intelligence prompt and preparing video stream.
-            </p>
-          </div>
-        </div>
-      ) : tavusStatus === "connected" && tavusConversationUrl ? (
-        <div className="flex w-full max-w-3xl flex-col items-center gap-2">
-          <div className="relative h-[280px] w-full overflow-hidden rounded-xl border border-[#DFE6ED] bg-[#173B57] sm:h-[360px]">
-            <iframe
-              src={tavusConversationUrl}
-              title="MUSAFIR AI Live Tavus CVI Video"
-              allow="camera; microphone; fullscreen; display-capture; autoplay"
-              className="h-full w-full border-0"
+      {/* Central Stage: Standalone Custom Daily WebRTC Tavus Replica (NO meeting UI, NO webcam preview, NO iframe) */}
+      {isCustomTavusStage ? (
+        <div className="flex w-full max-w-2xl flex-col items-center gap-3">
+          {/* Remote Replica Audio Output (hidden element, separate from muted video) */}
+          <audio ref={tavusAudioRef} autoPlay playsInline className="hidden" />
+
+          {/* Clean Editorial TradeCheck Frame rendering ONLY the Remote Tavus Replica Video Track */}
+          <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-2xl border border-[#DFE6ED] bg-[#F5F7FA] sm:h-[360px]">
+            <video
+              ref={tavusVideoRef}
+              aria-label="MUSAFIR AI Live Digital Consultant"
+              autoPlay
+              playsInline
+              muted
+              className={`h-full w-full object-cover object-top transition-opacity duration-300 ${
+                tavusRemoteVideoReady ? "opacity-100" : "opacity-0"
+              }`}
             />
+
+            {!tavusRemoteVideoReady && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#F5F7FA] px-4 text-center"
+              >
+                <Loader2 className="h-8 w-8 animate-spin text-[#1769AA]" />
+                <div>
+                  <p className="text-sm font-semibold text-[#172B3A]">
+                    Connecting MUSAFIR AI consultant...
+                  </p>
+                  <p className="mt-1 text-xs text-[#667789]">
+                    Preparing real-time voice and digital human video stream.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
-          <div className="flex w-full items-center justify-between px-1 text-[11px] text-[#667789]">
-            <span>Tavus CVI live video consultant session active</span>
+
+          {/* Minimal Standalone Controls Outside the Avatar */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {tavusAudioBlocked && (
+              <button
+                type="button"
+                onClick={onUnlockTavusAudio}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#39A9C9] bg-[#EAF3FA] px-3.5 py-1.5 text-xs font-semibold text-[#173B57] transition-colors hover:bg-[#39A9C9]/15"
+              >
+                <Volume2 className="h-3.5 w-3.5 text-[#1769AA]" />
+                Enable Audio
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={retryHandler}
-              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1769AA] hover:border-[#1769AA]"
+              onClick={onToggleTavusMute}
+              aria-pressed={tavusMicMuted}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                tavusMicMuted
+                  ? "border-[#D99A32]/50 bg-amber-50 text-[#172B3A] hover:border-[#D99A32]"
+                  : "border-[#DFE6ED] bg-[#FFFFFF] text-[#172B3A] hover:border-[#1769AA]"
+              }`}
             >
-              <RefreshCw className="h-3 w-3" />
-              Reconnect Video
+              {tavusMicMuted ? (
+                <>
+                  <MicOff className="h-3.5 w-3.5 text-[#D99A32]" />
+                  Unmute
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5 text-[#1769AA]" />
+                  Mute
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onEndTavus}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] px-3.5 py-1.5 text-xs font-semibold text-[#D85D5D] transition-colors hover:border-[#D85D5D] hover:bg-red-50/40"
+            >
+              <PhoneOff className="h-3.5 w-3.5" />
+              End Conversation
             </button>
           </div>
+        </div>
+      ) : tavusStatus === "idle" ? (
+        <div className="flex h-[240px] w-full max-w-xl flex-col items-center justify-center gap-3 rounded-2xl border border-[#DFE6ED] bg-[#F5F7FA] px-5 text-center sm:h-[280px]">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#DFE6ED] bg-[#FFFFFF] text-[#1769AA] shadow-sm">
+            <PhoneCall className="h-5 w-5" />
+          </div>
+          <div className="max-w-md">
+            <p className="text-sm font-semibold text-[#172B3A]">MUSAFIR AI Trade Consultant</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#667789]">
+              Start a live face-to-face voice consultation with MUSAFIR, or continue using the
+              text composer below.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={startHandler}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#1769AA] bg-[#1769AA] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#173B57]"
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            Start Conversation
+          </button>
         </div>
       ) : tavusStatus === "error" ? (
         <div
           role="alert"
-          className="flex h-[230px] w-full max-w-xl flex-col items-center justify-center gap-3 rounded-xl border border-[#D85D5D]/40 bg-red-50/50 px-5 text-center sm:h-[260px]"
+          className="flex h-[240px] w-full max-w-xl flex-col items-center justify-center gap-3 rounded-2xl border border-[#D85D5D]/40 bg-red-50/50 px-5 text-center sm:h-[270px]"
         >
           <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#D85D5D] text-white">
             <AlertCircle className="h-6 w-6" />
           </div>
           <div className="max-w-md">
             <p className="text-sm font-semibold text-[#172B3A]">
-              Tavus Video Session Unavailable
+              Live Avatar Session Unavailable
             </p>
             <p className="mt-1 text-xs leading-relaxed text-[#667789]">
               {tavusError ||
-                "Could not establish the Tavus CVI conversation right now. You can retry below or continue using voice and text chat."}
+                "Could not establish the live MUSAFIR video stream right now. You can retry below or continue using text chat."}
             </p>
           </div>
           <button
             type="button"
-            onClick={retryHandler}
+            onClick={startHandler}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#1769AA] bg-[#1769AA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#173B57]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Retry Tavus Session
+            Start Conversation
           </button>
         </div>
       ) : adapter.isVideoHuman && videoReady ? (
-        <div className="relative flex h-[280px] w-full max-w-xl items-center justify-center overflow-hidden rounded-xl border border-[#DFE6ED] bg-[#173B57] sm:h-[340px]">
+        <div className="relative flex h-[280px] w-full max-w-xl items-center justify-center overflow-hidden rounded-2xl border border-[#DFE6ED] bg-[#F5F7FA] sm:h-[340px]">
           <video
             ref={videoRef}
             autoPlay
             playsInline
-            className="h-full w-full object-contain"
+            className="h-full w-full object-cover object-top"
           />
         </div>
       ) : (
@@ -281,7 +379,7 @@ export function VoiceAssistantStage({
             </span>
             <button
               type="button"
-              onClick={retryHandler}
+              onClick={startHandler}
               className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-semibold text-[#1769AA] hover:border-[#1769AA]"
             >
               <RefreshCw className="h-3 w-3" />

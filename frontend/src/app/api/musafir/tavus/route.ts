@@ -1,38 +1,7 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
-
-const TAVUS_API_BASE = "https://tavusapi.com";
-
-function readServerEnvVar(name: string): string {
-  const direct = (process.env[name] || "").trim();
-  if (direct) return direct;
-
-  // Support root .env.local if Next.js started inside frontend/
-  const candidates = [
-    path.resolve(process.cwd(), ".env.local"),
-    path.resolve(process.cwd(), "..", ".env.local"),
-  ];
-  for (const filePath of candidates) {
-    try {
-      if (!fs.existsSync(filePath)) continue;
-      const raw = fs.readFileSync(filePath, "utf-8");
-      for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const eqIdx = trimmed.indexOf("=");
-        if (eqIdx === -1) continue;
-        const key = trimmed.slice(0, eqIdx).trim();
-        if (key === name) {
-          return trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
-        }
-      }
-    } catch {
-      // ignore unreadable local env candidate
-    }
-  }
-  return "";
-}
+import { readServerEnvVar, TAVUS_API_BASE } from "@/lib/tavusServer";
 
 function loadMusafirSystemPrompt(): string {
   const candidates = [
@@ -86,7 +55,7 @@ export async function POST() {
           cache: "no-store",
         }
       );
-      if (!patchRes.ok) {
+      if (!patchRes.ok && patchRes.status !== 304) {
         console.warn("Tavus PAL system_prompt sync returned HTTP", patchRes.status);
       }
     } else {
@@ -146,12 +115,18 @@ export async function POST() {
 
     if (!convRes.ok) {
       console.warn("Tavus POST /v2/conversations failed with HTTP", convRes.status);
+      const friendlyError =
+        convRes.status === 402
+          ? "Your Tavus account is out of conversation credits. Please top up Tavus billing or continue using voice and text below."
+          : convRes.status === 429
+            ? "Another Tavus conversation is already active. Close other tabs or wait a moment, then click Start Conversation."
+            : "Could not start the live Tavus video session right now. Please retry.";
       return NextResponse.json(
         {
           conversation_url: null,
-          error: "Could not start the live Tavus video session right now. Please retry.",
+          error: friendlyError,
         },
-        { status: 502 }
+        { status: convRes.status >= 400 && convRes.status < 500 ? convRes.status : 502 }
       );
     }
 
@@ -160,20 +135,20 @@ export async function POST() {
       return NextResponse.json(
         {
           conversation_url: null,
-          error: "Tavus returned an incomplete session response. Please retry.",
+          error: "Tavus did not return a valid session URL.",
         },
         { status: 502 }
       );
     }
 
-    // Strictly return ONLY conversation_url to the browser; keep keys and IDs server-only.
-    return NextResponse.json({ conversation_url: convData.conversation_url });
-  } catch (err) {
-    console.warn("Tavus server route error:", err instanceof Error ? err.name : "UnknownError");
+    return NextResponse.json({
+      conversation_url: convData.conversation_url,
+    });
+  } catch {
     return NextResponse.json(
       {
         conversation_url: null,
-        error: "Network error reaching Tavus video service. Please retry.",
+        error: "Unable to connect to Tavus service. Please check network connectivity and retry.",
       },
       { status: 502 }
     );

@@ -30,10 +30,8 @@ import {
   IntelligenceDrawerPanel,
   type WorkspacePulseData,
 } from "@/components/musafir/IntelligenceDrawerPanel";
-import {
-  VoiceAssistantStage,
-  type TavusSessionStatus,
-} from "@/components/musafir/VoiceAssistantStage";
+import { VoiceAssistantStage } from "@/components/musafir/VoiceAssistantStage";
+import { useTavusDailyAvatar } from "@/lib/useTavusDailyAvatar";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -175,9 +173,49 @@ export default function MusafirConsultantPage() {
   );
   const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null);
   const retryAttemptRef = useRef(0);
-  const [tavusStatus, setTavusStatus] = useState<TavusSessionStatus>("loading");
-  const [tavusConversationUrl, setTavusConversationUrl] = useState<string | null>(null);
-  const [tavusError, setTavusError] = useState<string | null>(null);
+
+  const handleTavusSpeakingChange = useCallback((speaking: boolean) => {
+    setStageState((prev) => {
+      if (speaking) return "speaking";
+      return prev === "speaking" ? "ready" : prev;
+    });
+  }, []);
+
+  const handleTavusUtterance = useCallback(
+    (role: "user" | "assistant", text: string) => {
+      const orgId = activeOrg?.id;
+      const convId = selectedConvIdRef.current;
+      if (!orgId || !convId || !text.trim()) return;
+      qc.setQueryData<TurnMessage[]>(["musafir-msgs", orgId, convId], (prev = []) => {
+        const tail = prev[prev.length - 1];
+        if (tail && tail.role === role && tail.content.trim() === text.trim()) {
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            id: `tavus-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            role,
+            language: languageRef.current,
+            content: text.trim(),
+            provider_used: "tavus_cvi",
+          },
+        ];
+      });
+    },
+    [activeOrg?.id, qc]
+  );
+
+  const tavus = useTavusDailyAvatar({
+    autoConnect: true,
+    speakerMuted: !autoSpeak,
+    onReplicaSpeakingChange: handleTavusSpeakingChange,
+    onUtterance: handleTavusUtterance,
+  });
+  const tavusConnectedRef = useRef(false);
+  const tavusEchoRef = useRef<(text: string) => boolean>(() => false);
+  tavusConnectedRef.current = tavus.status === "connected" && tavus.remoteVideoReady;
+  tavusEchoRef.current = tavus.echoSpeech;
 
   const micSessionRef = useRef<MicRecorderSession | null>(null);
   const bargeInRef = useRef<BargeInMonitor | null>(null);
@@ -291,48 +329,6 @@ export default function MusafirConsultantPage() {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [stageState]);
-
-  const connectTavusSession = useCallback(async () => {
-    setTavusStatus("loading");
-    setTavusError(null);
-    try {
-      const resp = await fetch("/api/musafir/tavus", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        conversation_url?: string | null;
-        fallback?: boolean;
-        error?: string;
-      };
-      if (resp.ok && data.conversation_url) {
-        setTavusConversationUrl(data.conversation_url);
-        setTavusStatus("connected");
-        setAvatarDisclosure("Live Tavus CVI digital human active.");
-        return;
-      }
-      if (data.fallback) {
-        setTavusConversationUrl(null);
-        setTavusStatus("fallback");
-        setAvatarDisclosure(
-          "Tavus API key not configured in .env.local — voice assistant fallback active."
-        );
-        return;
-      }
-      setTavusConversationUrl(null);
-      setTavusStatus("error");
-      setTavusError(data.error || "Could not start Tavus CVI session. Please retry.");
-    } catch {
-      setTavusConversationUrl(null);
-      setTavusStatus("error");
-      setTavusError("Unable to reach the Tavus session route. Please retry.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void connectTavusSession();
-  }, [connectTavusSession]);
 
   // Try connecting replaceable Digital Human Avatar provider with short-lived backend token
   const connectAvatarSession = useCallback(async () => {
@@ -500,9 +496,18 @@ export default function MusafirConsultantPage() {
         return;
       }
       if (directChunks && directChunks.length > 0) {
+        if (tavusConnectedRef.current) {
+          const spoken = directChunks.map((c) => c.text).join(" ").trim();
+          if (spoken && tavusEchoRef.current(spoken)) return;
+        }
         playbackQueueRef.current.push(...directChunks);
         playNextInQueue();
         return;
+      }
+
+      if (tavusConnectedRef.current && sentences.length > 0) {
+        const spoken = sentences.join(" ").trim();
+        if (spoken && tavusEchoRef.current(spoken)) return;
       }
 
       for (const sentence of sentences) {
@@ -1183,17 +1188,25 @@ export default function MusafirConsultantPage() {
               videoRef={videoRef}
               audioBands={audioBands}
               audioEnergy={audioEnergy}
-              avatarDisclosure={avatarDisclosure}
+              avatarDisclosure={tavus.status === "fallback" ? tavus.statusNote : avatarDisclosure}
               retryCountdownSec={retryCountdownSec}
               onRetryAvatar={() => void connectAvatarSession()}
               verificationStatus={verificationStatus}
-              tavusStatus={tavusStatus}
-              tavusConversationUrl={tavusConversationUrl}
-              tavusError={tavusError}
-              onRetryTavus={() => {
-                void connectTavusSession();
-                void connectAvatarSession();
+              tavusStatus={tavus.status}
+              tavusRemoteVideoReady={tavus.remoteVideoReady}
+              tavusMicMuted={tavus.micMuted}
+              tavusAudioBlocked={tavus.audioBlocked}
+              tavusError={tavus.error}
+              tavusVideoRef={tavus.remoteVideoRef}
+              tavusAudioRef={tavus.remoteAudioRef}
+              onSyncTavusMedia={() => {
+                tavus.syncVideoElement();
+                tavus.syncAudioElement();
               }}
+              onStartTavus={() => void tavus.startConversation()}
+              onEndTavus={() => void tavus.endConversation()}
+              onToggleTavusMute={() => void tavus.toggleMute()}
+              onUnlockTavusAudio={tavus.unlockAudio}
             />
           </div>
 
