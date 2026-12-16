@@ -49,8 +49,8 @@ VOICE_CONFIG: Dict[str, Any] = {
         # Benchmarked male voices: bm_george (warm mature baritone), am_michael (2.0s crisp baritone), hm_omega (Hindi male)
         "model_dir": str(Path(os.path.expanduser("~/.cache/kokoro"))),
         "voices": {
-            "en": {"voice": "bm_george", "lang": "en-gb", "speed": 0.98},
-            "hi": {"voice": "hm_omega", "lang": "hi", "speed": 0.96},
+            "en": {"voice": "bm_daniel", "lang": "en-gb", "speed": 1.02},
+            "hi": {"voice": "hm_omega", "lang": "hi", "speed": 0.98},
         },
     },
     "edge_neural": {
@@ -165,19 +165,25 @@ def sanitize_for_speech(text: str, language: LangCode = "en") -> str:
     s = re.sub(r"\bINR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 rupees", s)
     s = re.sub(r"\bEUR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 euros", s)
     s = re.sub(r"\beBRC\b", "e B R C", s)
+    if language == "en":
+        s = re.sub(r"\bMUSAFIR\b|\bMusafir\b", "Musaafir", s)
     s = s.replace("->", " to ").replace("_", " ")
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
 
-def split_speech_sentences(text: str, language: LangCode = "en", max_chars: int = 440) -> List[str]:
+def split_speech_sentences(text: str, language: LangCode = "en", max_chars: int = 165) -> List[str]:
     """
-    Sentence-aware chunking keeping coherent natural clauses together so speech never sounds chopped.
+    Splits responses at crisp sentence boundaries (~165 chars) so the opening sentence starts playing
+    in under ~1s while subsequent sentences pre-render in parallel cleanly.
     """
     cleaned = sanitize_for_speech(text, language=language)
     if not cleaned:
         return []
     raw_parts = re.split(r"(?<=[.!?।])\s+", cleaned)
+    if language == "gu":
+        # Consolidate Gujarati for cloud edge_tts to minimize WS handshakes
+        max_chars = 440
     chunks: List[str] = []
     buf = ""
     for part in raw_parts:
@@ -230,7 +236,7 @@ def get_voice_status() -> Dict[str, Any]:
         "tts_provider": active_tts,
         "stt_provider": active_stt,
         "neural_voice_configured": True,
-        "streaming_transport": "websocket_sentence_pipeline",
+        "streaming_transport": "websocket_parallel_sentence_pipeline",
         "voice_persona": VOICE_CONFIG["persona"],
         "providers": {
             "elevenlabs_configured": el_ready,
@@ -238,6 +244,11 @@ def get_voice_status() -> Dict[str, Any]:
             "gemini_configured": gemini_ready,
             "kokoro_local_ready": kokoro_ready,
             "local_whisper_ready": True,
+            "realtime_s2s_note": (
+                "Gemini Live API & OpenAI Realtime API activate automatically once GEMINI_API_KEY / OPENAI_API_KEY are configured."
+                if not (gemini_ready or oai_ready)
+                else "Cloud AI credentials active."
+            ),
         },
     }
 

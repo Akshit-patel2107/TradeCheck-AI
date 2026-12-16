@@ -24,13 +24,15 @@ const ZERO_VISEME: VisemeFrame = {
 };
 
 /**
- * Web Audio API AnalyserNode spectral lip-sync driver for neural MP3 playback.
- * Synchronizes avatar jaw/lip movement frame-by-frame to real vocal energy & F1/F2 formants.
+ * High-responsiveness Web Audio API lip-sync driver.
+ * Combines real-time Time-Domain RMS envelope with Baritone (85–950Hz) / Sibilant (1–3.8kHz) bands
+ * so speech articulation matches every syllable cleanly and closes immediately on silence.
  */
 export class LipSyncDriver {
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private freqBins: Uint8Array<ArrayBuffer> | null = null;
+  private timeBins: Uint8Array<ArrayBuffer> | null = null;
   private connectedElements = new WeakSet<HTMLMediaElement>();
 
   private active = false;
@@ -52,8 +54,9 @@ export class LipSyncDriver {
       if (!this.analyser) {
         this.analyser = this.audioCtx.createAnalyser();
         this.analyser.fftSize = 512;
-        this.analyser.smoothingTimeConstant = 0.52;
+        this.analyser.smoothingTimeConstant = 0.42;
         this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+        this.timeBins = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
       }
       if (!this.connectedElements.has(el)) {
         const src = this.audioCtx.createMediaElementSource(el);
@@ -78,16 +81,31 @@ export class LipSyncDriver {
     let targetE = 0;
     const targetSmile =
       state === "success"
-        ? 0.42
+        ? 0.44
         : state === "idle"
-          ? 0.22
+          ? 0.24
           : state === "listening"
-            ? 0.14
+            ? 0.16
             : state === "thinking"
-              ? 0.03
-              : 0.1;
+              ? 0.04
+              : 0.12;
 
-    if (state === "speaking" && this.active && this.analyser && this.freqBins && this.audioCtx) {
+    if (
+      state === "speaking" &&
+      this.active &&
+      this.analyser &&
+      this.freqBins &&
+      this.timeBins &&
+      this.audioCtx
+    ) {
+      this.analyser.getByteTimeDomainData(this.timeBins);
+      let sumSq = 0;
+      for (let i = 0; i < this.timeBins.length; i++) {
+        const n = (this.timeBins[i] - 128) / 128;
+        sumSq += n * n;
+      }
+      const rms = Math.sqrt(sumSq / this.timeBins.length);
+
       this.analyser.getByteFrequencyData(this.freqBins);
       const nyquist = this.audioCtx.sampleRate / 2;
       const binHz = nyquist / this.freqBins.length;
@@ -97,29 +115,39 @@ export class LipSyncDriver {
       let f2Count = 0;
       for (let i = 0; i < this.freqBins.length; i++) {
         const hz = i * binHz;
-        if (hz >= 210 && hz <= 980) {
+        if (hz >= 85 && hz <= 950) {
           f1Sum += this.freqBins[i];
           f1Count++;
-        } else if (hz > 980 && hz <= 3400) {
+        } else if (hz > 950 && hz <= 3800) {
           f2Sum += this.freqBins[i];
           f2Count++;
         }
       }
       const f1 = f1Count ? f1Sum / f1Count / 255 : 0;
       const f2 = f2Count ? f2Sum / f2Count / 255 : 0;
-      const rawEnergy = Math.min(1, f1 * 1.95 + f2 * 0.85);
-      targetA = rawEnergy < 0.045 ? 0 : Math.min(1, Math.pow(f1 * 2.2, 0.86));
-      targetS = rawEnergy < 0.045 ? 0.06 : Math.max(-0.35, Math.min(0.65, (f2 - f1 * 0.42) * 1.45));
-      targetR = targetS < -0.1 ? Math.min(0.85, -targetS * 2.1) : 0;
-      targetE = rawEnergy;
+
+      // Dynamic envelope combining crisp time-domain syllable peaks with vowel F1 resonance
+      const syllableDrive = Math.min(1, rms * 5.8);
+      const vowelDrive = Math.min(1, f1 * 2.8);
+      const combined = syllableDrive * 0.65 + vowelDrive * 0.35;
+
+      if (rms < 0.012 && f1 < 0.03) {
+        targetA = 0;
+        targetE = 0;
+      } else {
+        targetA = Math.min(1, Math.pow(combined, 0.78));
+        targetS = Math.max(-0.4, Math.min(0.68, (f2 - f1 * 0.48) * 1.9 + 0.1));
+        targetR = targetS < -0.08 ? Math.min(0.88, -targetS * 2.2) : 0;
+        targetE = Math.min(1, combined * 1.15);
+      }
     }
 
-    const atk = targetA > this.current.aperture ? 0.52 : 0.34;
+    const atk = targetA > this.current.aperture ? 0.58 : 0.42;
     this.current.aperture += (targetA - this.current.aperture) * atk;
-    this.current.spread += (targetS - this.current.spread) * 0.36;
-    this.current.round += (targetR - this.current.round) * 0.36;
-    this.current.energy += (targetE - this.current.energy) * 0.25;
-    this.current.smile += (targetSmile - this.current.smile) * 0.09;
+    this.current.spread += (targetS - this.current.spread) * 0.38;
+    this.current.round += (targetR - this.current.round) * 0.38;
+    this.current.energy += (targetE - this.current.energy) * 0.28;
+    this.current.smile += (targetSmile - this.current.smile) * 0.1;
 
     return this.current;
   }
@@ -132,8 +160,8 @@ export interface MicSessionCallbacks {
 }
 
 /**
- * Browser-independent microphone capture via MediaRecorder + Web Audio VAD.
- * Eliminates Chrome's brittle cloud webkitSpeechRecognition network errors.
+ * Browser-independent microphone recorder with Web Audio VAD.
+ * Can seamlessly inherit an already-open AEC stream during voice barge-in so no opening words are lost.
  */
 export class MicRecorderSession {
   private stream: MediaStream | null = null;
@@ -147,32 +175,40 @@ export class MicRecorderSession {
   private lastLoudAt = 0;
   private startedAt = 0;
 
-  async start(autoStopOnSilence: boolean, cb: MicSessionCallbacks): Promise<boolean> {
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      cb.onError("Audio capture isn't supported in this browser. Type your message below instead.");
-      return false;
-    }
-
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-    } catch (err: any) {
-      const name = err?.name || "";
-      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        cb.onError(
-          "I need microphone permission to hear you. You can enable it in your browser settings or type your message instead."
-        );
-      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-        cb.onError("No microphone was detected on your device. You can type your message below anytime.");
-      } else {
-        cb.onError("I couldn't open your microphone right now. Feel free to type your message below.");
+  async start(
+    autoStopOnSilence: boolean,
+    cb: MicSessionCallbacks,
+    existingStream?: MediaStream | null
+  ): Promise<boolean> {
+    if (existingStream) {
+      this.stream = existingStream;
+    } else {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        cb.onError("Audio capture isn't supported in this browser. Type your message below instead.");
+        return false;
       }
-      return false;
+
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch (err: any) {
+        const name = err?.name || "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          cb.onError(
+            "I need microphone permission to hear you. You can enable it in your browser settings or type your message instead."
+          );
+        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          cb.onError("No microphone was detected on your device. You can type your message below anytime.");
+        } else {
+          cb.onError("I couldn't open your microphone right now. Feel free to type your message below.");
+        }
+        return false;
+      }
     }
 
     const mimeCandidates = [
@@ -181,7 +217,8 @@ export class MicRecorderSession {
       "audio/ogg;codecs=opus",
       "audio/mp4",
     ];
-    const mimeType = mimeCandidates.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
+    const mimeType =
+      mimeCandidates.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) || "";
 
     try {
       this.recorder = mimeType
@@ -196,7 +233,7 @@ export class MicRecorderSession {
     this.chunks = [];
     this.stopped = false;
     this.startedAt = performance.now();
-    this.speechDetectedAt = 0;
+    this.speechDetectedAt = existingStream ? this.startedAt : 0;
     this.lastLoudAt = this.startedAt;
 
     this.recorder.ondataavailable = (ev) => {
@@ -210,7 +247,6 @@ export class MicRecorderSession {
       cb.onComplete(blob);
     };
 
-    // Real-time Web Audio volume meter + end-of-speech silence VAD
     try {
       const Ctx =
         window.AudioContext ||
@@ -240,8 +276,12 @@ export class MicRecorderSession {
           this.lastLoudAt = now;
         }
 
-        // In Hands-Free Continuous mode, wait for speech + clean 1.3s pause before finishing turn
-        if (autoStopOnSilence && this.speechDetectedAt > 0 && now - this.lastLoudAt > 1300 && now - this.startedAt > 900) {
+        if (
+          autoStopOnSilence &&
+          this.speechDetectedAt > 0 &&
+          now - this.lastLoudAt > 1250 &&
+          now - this.startedAt > 850
+        ) {
           this.stopAndEmit();
           return;
         }
@@ -250,10 +290,10 @@ export class MicRecorderSession {
       };
       this.rafId = requestAnimationFrame(pollMeter);
     } catch {
-      // Meter is optional; recording still runs cleanly
+      // Meter optional
     }
 
-    this.recorder.start(180);
+    this.recorder.start(160);
     return true;
   }
 
@@ -298,5 +338,88 @@ export class MicRecorderSession {
     }
     this.analyser = null;
     this.recorder = null;
+  }
+}
+
+/**
+ * Monitors an AEC-filtered mic stream while MUSAFIR is speaking so users can naturally barge in by speaking.
+ * Passes the live stream straight to MicRecorderSession without cutting off opening words.
+ */
+export class BargeInMonitor {
+  private stream: MediaStream | null = null;
+  private ctx: AudioContext | null = null;
+  private rafId = 0;
+  private active = false;
+
+  async start(onSpeechInterrupt: (handedStream: MediaStream) => void) {
+    this.stop();
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch {
+      return;
+    }
+
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new Ctx();
+      const src = this.ctx.createMediaStreamSource(this.stream);
+      const analyser = this.ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const buf = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+      this.active = true;
+      let consecutiveLoud = 0;
+      const startedAt = performance.now();
+
+      const tick = () => {
+        if (!this.active || !this.stream) return;
+        analyser.getByteTimeDomainData(buf);
+        let sumSq = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const n = (buf[i] - 128) / 128;
+          sumSq += n * n;
+        }
+        const rms = Math.sqrt(sumSq / buf.length);
+        // Require sustained speech > 180ms after brief 350ms playback warmup to ignore initial click
+        if (performance.now() - startedAt > 350 && rms > 0.048) {
+          consecutiveLoud++;
+          if (consecutiveLoud >= 10) {
+            const handoff = this.stream;
+            this.stream = null; // keep tracks alive for MicRecorderSession
+            this.stop();
+            onSpeechInterrupt(handoff);
+            return;
+          }
+        } else {
+          consecutiveLoud = 0;
+        }
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    } catch {
+      this.stop();
+    }
+  }
+
+  stop() {
+    this.active = false;
+    cancelAnimationFrame(this.rafId);
+    if (this.ctx) {
+      void this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+    if (this.stream) {
+      this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = null;
+    }
   }
 }

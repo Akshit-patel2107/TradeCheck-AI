@@ -17,7 +17,7 @@ const COLLAR_SPLIT_Y = 544;
 
 const LEFT_EYE = { x: 294, y: 271, rx: 31, ry: 13 };
 const RIGHT_EYE = { x: 442, y: 271, rx: 31, ry: 13 };
-const MOUTH = { cx: 368, cy: 402, width: 108, jawWidth: 162 };
+const MOUTH = { cx: 368, cy: 402, width: 112, jawWidth: 174 };
 
 /**
  * Flood-fills ONLY exterior near-black pixels starting from outer edges so MUSAFIR's dark hair,
@@ -173,9 +173,9 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       v: VisemeFrame,
       browOffset: number
     ) => {
-      const jawDrop = Math.max(0, Math.min(20, v.aperture * 19));
-      const scaleX = 1 + v.spread * 0.075 - v.round * 0.085;
-      const smileLift = v.smile * 2.2;
+      const jawDrop = Math.max(0, Math.min(25, v.aperture * 24));
+      const scaleX = 1 + v.spread * 0.095 - v.round * 0.11;
+      const smileLift = v.smile * 2.5;
 
       if (Math.abs(browOffset) > 0.25) {
         ctx.save();
@@ -187,37 +187,37 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
         ctx.restore();
       }
 
-      if (jawDrop < 0.6 && Math.abs(v.spread - 0.08) < 0.06 && smileLift < 0.4) {
+      if (jawDrop < 0.5 && Math.abs(v.spread - 0.08) < 0.06 && smileLift < 0.4) {
         return;
       }
 
       ctx.save();
-      const openHalfW = Math.max(18, MOUTH.width * 0.48 * scaleX - v.round * 10);
-      const upperLipBaseY = MOUTH.cy - jawDrop * 0.14 - smileLift * 0.4;
-      const lowerLipTopY = MOUTH.cy + jawDrop * 0.86;
+      const openHalfW = Math.max(20, MOUTH.width * 0.48 * scaleX - v.round * 11);
+      const upperLipBaseY = MOUTH.cy - jawDrop * 0.16 - smileLift * 0.45;
+      const lowerLipTopY = MOUTH.cy + jawDrop * 0.88;
 
       ctx.beginPath();
       ctx.moveTo(MOUTH.cx - openHalfW, MOUTH.cy + 1);
-      ctx.quadraticCurveTo(MOUTH.cx, upperLipBaseY - 1, MOUTH.cx + openHalfW, MOUTH.cy + 1);
-      ctx.quadraticCurveTo(MOUTH.cx, lowerLipTopY + 5, MOUTH.cx - openHalfW, MOUTH.cy + 1);
+      ctx.quadraticCurveTo(MOUTH.cx, upperLipBaseY - 1.5, MOUTH.cx + openHalfW, MOUTH.cy + 1);
+      ctx.quadraticCurveTo(MOUTH.cx, lowerLipTopY + 6, MOUTH.cx - openHalfW, MOUTH.cy + 1);
       ctx.closePath();
 
-      const cavityGrad = ctx.createLinearGradient(MOUTH.cx, upperLipBaseY, MOUTH.cx, lowerLipTopY + 4);
+      const cavityGrad = ctx.createLinearGradient(MOUTH.cx, upperLipBaseY, MOUTH.cx, lowerLipTopY + 6);
       cavityGrad.addColorStop(0, "#1c0807");
-      cavityGrad.addColorStop(0.65, "#3b1412");
-      cavityGrad.addColorStop(1, "#5c2520");
+      cavityGrad.addColorStop(0.62, "#3b1412");
+      cavityGrad.addColorStop(1, "#662822");
       ctx.fillStyle = cavityGrad;
       ctx.fill();
 
-      if (jawDrop > 3.2) {
+      if (jawDrop > 2.6) {
         ctx.save();
         ctx.clip();
-        const teethH = Math.min(7.5, (jawDrop - 2.5) * 0.48);
+        const teethH = Math.min(8.5, (jawDrop - 2.0) * 0.45);
         const teethGrad = ctx.createLinearGradient(MOUTH.cx, upperLipBaseY, MOUTH.cx, upperLipBaseY + teethH);
-        teethGrad.addColorStop(0, "rgba(232, 226, 218, 0.86)");
-        teethGrad.addColorStop(1, "rgba(246, 243, 238, 0.94)");
+        teethGrad.addColorStop(0, "rgba(232, 226, 218, 0.88)");
+        teethGrad.addColorStop(1, "rgba(248, 245, 240, 0.96)");
         ctx.fillStyle = teethGrad;
-        ctx.fillRect(MOUTH.cx - openHalfW * 0.72, upperLipBaseY - 1, openHalfW * 1.44, teethH);
+        ctx.fillRect(MOUTH.cx - openHalfW * 0.74, upperLipBaseY - 1, openHalfW * 1.48, teethH);
         ctx.restore();
       }
       ctx.restore();
@@ -226,9 +226,9 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
       ctx.beginPath();
       ctx.ellipse(
         MOUTH.cx,
-        MOUTH.cy + 46 + jawDrop * 0.45,
+        MOUTH.cy + 48 + jawDrop * 0.42,
         MOUTH.jawWidth * 0.56,
-        54 + jawDrop * 0.35,
+        58 + jawDrop * 0.38,
         0,
         0,
         Math.PI * 2
@@ -242,9 +242,9 @@ export function MusafirAvatarCanvas({ state, getViseme, className = "" }: Musafi
 
       ctx.save();
       ctx.beginPath();
-      ctx.ellipse(MOUTH.cx, upperLipBaseY - 4, openHalfW + 14, 14, 0, 0, Math.PI * 2);
+      ctx.ellipse(MOUTH.cx, upperLipBaseY - 4, openHalfW + 16, 15, 0, 0, Math.PI * 2);
       ctx.clip();
-      ctx.translate(MOUTH.cx, -jawDrop * 0.14);
+      ctx.translate(MOUTH.cx, -jawDrop * 0.15);
       ctx.scale(scaleX, 1);
       ctx.translate(-MOUTH.cx, 0);
       ctx.drawImage(src, 0, 0, TEX_SIZE, TEX_SIZE);

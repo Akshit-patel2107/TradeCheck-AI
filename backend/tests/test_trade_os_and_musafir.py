@@ -294,7 +294,7 @@ def test_end_to_end_trade_os_and_musafir_and_isolation(client):
     assert st.status_code == 200
     assert st.json()["avatar_asset"] == "/assets/musafir-avatar.jpg"
     assert st.json()["rig_mode"] == "photoreal_landmark_canvas"
-    assert st.json()["streaming_transport"] == "websocket_sentence_pipeline"
+    assert st.json()["streaming_transport"] == "websocket_parallel_sentence_pipeline"
     assert set(st.json()["supported_languages"]) == {"en", "hi", "gu"}
 
     # Executive daily briefing & trade concept understanding

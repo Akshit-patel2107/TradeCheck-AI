@@ -26,7 +26,12 @@ import {
 import { MusafirAvatarCanvas } from "@/components/musafir/MusafirAvatarCanvas";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { AvatarState, LipSyncDriver, MicRecorderSession } from "@/lib/musafirVoiceRig";
+import {
+  AvatarState,
+  BargeInMonitor,
+  LipSyncDriver,
+  MicRecorderSession,
+} from "@/lib/musafirVoiceRig";
 
 type LangCode = "en" | "hi" | "gu";
 
@@ -90,6 +95,7 @@ export default function MusafirStudioPage() {
   }
 
   const micSessionRef = useRef<MicRecorderSession | null>(null);
+  const bargeInRef = useRef<BargeInMonitor | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const playbackQueueRef = useRef<QueuedChunk[]>([]);
@@ -148,6 +154,7 @@ export default function MusafirStudioPage() {
   }, [avatarState]);
 
   const stopSpeechOutput = useCallback((markInterrupted = false) => {
+    bargeInRef.current?.stop();
     playbackQueueRef.current = [];
     isPlayingQueueRef.current = false;
     lipSyncRef.current?.stop();
@@ -167,32 +174,31 @@ export default function MusafirStudioPage() {
       setAvatarState("interrupted");
       setTimeout(() => {
         setAvatarState((curr) => (curr === "interrupted" ? "idle" : curr));
-      }, 650);
+      }, 600);
     } else {
       setAvatarState((curr) => (curr === "speaking" ? "idle" : curr));
     }
   }, []);
 
-  const startMicRecordingRef = useRef<() => void>(() => {});
+  const startMicRecordingRef = useRef<(existingStream?: MediaStream) => void>(() => {});
 
   const playNextInQueue = useCallback(() => {
     if (isPlayingQueueRef.current) return;
     const next = playbackQueueRef.current.shift();
     if (!next) {
+      bargeInRef.current?.stop();
       lipSyncRef.current?.stop();
       setAvatarState("idle");
       if (continuousModeRef.current && !pendingApprovalEndStateRef.current) {
         setTimeout(() => {
           startMicRecordingRef.current();
-        }, 350);
+        }, 320);
       }
       return;
     }
 
     if (next.voice_unavailable || !next.audio_b64) {
-      if (next.user_notice) {
-        setFriendlyNotice(next.user_notice);
-      }
+      if (next.user_notice) setFriendlyNotice(next.user_notice);
       isPlayingQueueRef.current = false;
       playNextInQueue();
       return;
@@ -200,6 +206,15 @@ export default function MusafirStudioPage() {
 
     isPlayingQueueRef.current = true;
     setAvatarState("speaking");
+
+    // In Hands-Free mode, start live AEC speech interruption detector while MUSAFIR talks
+    if (continuousModeRef.current) {
+      if (!bargeInRef.current) bargeInRef.current = new BargeInMonitor();
+      void bargeInRef.current.start((handedStream) => {
+        stopSpeechOutput(true);
+        startMicRecordingRef.current(handedStream);
+      });
+    }
 
     const onChunkFinished = () => {
       isPlayingQueueRef.current = false;
@@ -210,7 +225,7 @@ export default function MusafirStudioPage() {
       const raw = atob(next.audio_b64);
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-      const blob = new Blob([bytes], { type: next.content_type || "audio/mpeg" });
+      const blob = new Blob([bytes], { type: next.content_type || "audio/wav" });
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audioElRef.current = audio;
@@ -227,13 +242,13 @@ export default function MusafirStudioPage() {
         onChunkFinished();
       };
       void audio.play().catch(() => {
-        setFriendlyNotice("Browser audio autoplay was blocked — click Speak on any reply to hear it aloud.");
+        setFriendlyNotice("Browser audio autoplay was blocked — click Speak inside Conversation to hear replies aloud.");
         onChunkFinished();
       });
     } catch {
       onChunkFinished();
     }
-  }, []);
+  }, [stopSpeechOutput]);
 
   const enqueueSpeech = useCallback(
     async (sentences: string[], lang: LangCode, directChunks?: QueuedChunk[]) => {
@@ -267,7 +282,8 @@ export default function MusafirStudioPage() {
             const refreshed = await refreshAccessToken();
             if (refreshed) res = await doFetch(refreshed);
           }
-          if (res.ok && res.headers.get("content-type")?.includes("audio")) {
+          const cType = res.headers.get("content-type") || "audio/wav";
+          if (res.ok && cType.includes("audio")) {
             const arr = new Uint8Array(await res.arrayBuffer());
             let bin = "";
             for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
@@ -275,7 +291,7 @@ export default function MusafirStudioPage() {
               text: sentence,
               language: lang,
               audio_b64: btoa(bin),
-              content_type: "audio/mpeg",
+              content_type: cType,
             });
           } else {
             const meta = res.ok ? await res.json().catch(() => null) : null;
@@ -368,6 +384,7 @@ export default function MusafirStudioPage() {
       wsRef.current = null;
       stopSpeechOutput(false);
       micSessionRef.current?.cancel();
+      bargeInRef.current?.stop();
     };
   }, [activeOrg, enqueueSpeech, qc, stopSpeechOutput]);
 
@@ -479,37 +496,43 @@ export default function MusafirStudioPage() {
     [sendTurn]
   );
 
-  const startMicRecording = useCallback(async () => {
-    setFriendlyNotice(null);
-    if (avatarState === "speaking") {
-      // Immediate barge-in interruption before capturing user's speech
-      stopSpeechOutput(true);
-    }
+  const startMicRecording = useCallback(
+    async (existingStream?: MediaStream) => {
+      setFriendlyNotice(null);
+      if (avatarState === "speaking") {
+        stopSpeechOutput(true);
+      }
 
-    micSessionRef.current?.cancel();
-    const session = new MicRecorderSession();
-    micSessionRef.current = session;
-    setAvatarState("listening");
+      micSessionRef.current?.cancel();
+      const session = new MicRecorderSession();
+      micSessionRef.current = session;
+      setAvatarState("listening");
 
-    const ok = await session.start(continuousModeRef.current, {
-      onVolume: (lvl) => setMicVolume(lvl),
-      onComplete: (blob) => {
-        void transcribeAndSendBlob(blob);
-      },
-      onError: (friendlyMsg) => {
-        setMicVolume(0);
-        setAvatarState("error");
-        setFriendlyNotice(friendlyMsg);
-      },
-    });
+      const ok = await session.start(
+        continuousModeRef.current,
+        {
+          onVolume: (lvl) => setMicVolume(lvl),
+          onComplete: (blob) => {
+            void transcribeAndSendBlob(blob);
+          },
+          onError: (friendlyMsg) => {
+            setMicVolume(0);
+            setAvatarState("error");
+            setFriendlyNotice(friendlyMsg);
+          },
+        },
+        existingStream
+      );
 
-    if (!ok) {
-      micSessionRef.current = null;
-    }
-  }, [avatarState, stopSpeechOutput, transcribeAndSendBlob]);
+      if (!ok) {
+        micSessionRef.current = null;
+      }
+    },
+    [avatarState, stopSpeechOutput, transcribeAndSendBlob]
+  );
 
-  startMicRecordingRef.current = () => {
-    void startMicRecording();
+  startMicRecordingRef.current = (existingStream?: MediaStream) => {
+    void startMicRecording(existingStream);
   };
 
   const handleMicButton = () => {
@@ -575,47 +598,46 @@ export default function MusafirStudioPage() {
           : avatarState === "success"
             ? "Done"
             : avatarState === "interrupted"
-              ? "Interrupted — go ahead"
+              ? "Interrupted — listening..."
               : avatarState === "error"
-                ? "Let's check that"
+                ? "Voice Notice"
                 : "Talk to MUSAFIR";
 
   return (
-    <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-gradient-to-b from-[#F8F7F4] via-[#F2F5F7] to-[#E9EFF2] text-[#1E293B]">
-      {/* Subtle Ambient Architectural Radial Backdrop */}
+    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-gradient-to-b from-[#F8F7F4] via-[#F1F4F6] to-[#E6ECEF] text-[#1E293B]">
+      {/* Soft Layered Ambient Environment */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(20,184,166,0.11),rgba(10,26,58,0.03)_46%,transparent_72%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(20,184,166,0.14),rgba(10,26,58,0.04)_48%,transparent_76%)]"
       />
 
-      {/* TOP BAR */}
-      <header className="relative z-20 flex h-16 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/75 px-2.5 backdrop-blur-md sm:px-6">
+      {/* COMPACT FLOATING TOP BAR */}
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 bg-white/70 px-2.5 backdrop-blur-md sm:px-6">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Link
             href="/app"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#14B8A6] hover:text-[#0A1A3A] sm:px-3"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white/90 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#14B8A6] hover:text-[#0A1A3A] sm:px-3"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Workspace</span>
           </Link>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#0A1A3A] px-2.5 py-1 text-[11px] font-bold tracking-wide text-white sm:px-3 sm:text-xs">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#14B8A6]" />
-              MUSAFIR AI
-            </span>
-            <span
-              className={`hidden items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex ${
-                wsConnected ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              <Radio className="h-3 w-3" />
-              {wsConnected ? "Live Voice Ready" : "Standard Sync"}
-            </span>
-          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#0A1A3A] px-2.5 py-1 text-[11px] font-bold tracking-wide text-white sm:px-3 sm:text-xs">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#14B8A6]" />
+            MUSAFIR AI
+          </span>
+
+          <span
+            className={`hidden items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex ${
+              wsConnected ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            <Radio className="h-3 w-3" />
+            {wsConnected ? "Live Voice Ready" : "Standard Sync"}
+          </span>
 
           {activeOrg && (
-            <div className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 md:flex">
+            <div className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-2.5 py-1 text-xs font-medium text-slate-700 md:flex">
               <Building2 className="h-3.5 w-3.5 text-[#14B8A6]" />
               <select
                 aria-label="Organisation"
@@ -624,7 +646,7 @@ export default function MusafirStudioPage() {
                   switchOrganisation(e.target.value);
                   qc.invalidateQueries();
                 }}
-                className="max-w-[170px] truncate bg-transparent text-xs font-semibold text-[#0A1A3A] focus:outline-none"
+                className="max-w-[165px] truncate bg-transparent text-xs font-semibold text-[#0A1A3A] focus:outline-none"
               >
                 {organisations.map((org) => (
                   <option key={org.id} value={org.id}>
@@ -637,8 +659,7 @@ export default function MusafirStudioPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* Multilingual Segmented Pill */}
-          <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 shadow-sm">
+          <div className="inline-flex items-center rounded-full border border-slate-200 bg-white/95 p-0.5 shadow-sm">
             <Languages className="ml-2 mr-1 hidden h-3.5 w-3.5 text-[#14B8A6] sm:block" />
             {LANG_OPTIONS.map((opt) => (
               <button
@@ -656,18 +677,17 @@ export default function MusafirStudioPage() {
             ))}
           </div>
 
-          {/* Expandable Conversation Drawer Toggle */}
           <button
             type="button"
             onClick={() => setShowDrawer((v) => !v)}
             className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
               showDrawer
                 ? "border-[#14B8A6] bg-teal-50 text-[#0A1A3A]"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                : "border-slate-200 bg-white/90 text-slate-700 hover:bg-white"
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5 text-[#14B8A6]" />
-            <span className="hidden sm:inline">Conversation</span>
+            <span className="hidden sm:inline">History</span>
             {messages.length > 0 && (
               <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-700">
                 {messages.length}
@@ -677,142 +697,165 @@ export default function MusafirStudioPage() {
         </div>
       </header>
 
-      {/* MAIN IMMERSIVE HERO STAGE (65-75% AVATAR FOCUS) */}
-      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-between px-4 py-4 sm:px-6 sm:py-6">
-        <div className="flex flex-1 flex-col items-center justify-center text-center">
-          {/* Oversized Animated Portrait Stage */}
-          <div className="relative flex items-center justify-center">
-            {/* Subtle reactive sound-wave halo only during listening/speaking */}
-            <div
-              aria-hidden="true"
-              style={{
-                transform:
-                  avatarState === "listening"
-                    ? `scale(${1 + micVolume * 0.14})`
-                    : avatarState === "speaking"
-                      ? "scale(1.06)"
-                      : "scale(1)",
-              }}
-              className={`pointer-events-none absolute inset-3 rounded-full transition-transform duration-150 ${
+      {/* FULL-VIEWPORT HERO STAGE: AVATAR DOMINATES ~72–76% OF VIEWPORT HEIGHT */}
+      <main className="relative z-10 flex w-full flex-1 flex-col items-center justify-end overflow-hidden">
+        {/* Dominant Digital Human Portrait Centered in Viewport */}
+        <div className="pointer-events-none absolute inset-x-0 top-1 bottom-[132px] flex items-end justify-center sm:bottom-[142px]">
+          <div
+            aria-hidden="true"
+            style={{
+              transform:
                 avatarState === "listening"
-                  ? "bg-teal-400/20 ring-2 ring-teal-500/40"
+                  ? `scale(${1 + micVolume * 0.12})`
                   : avatarState === "speaking"
-                    ? "bg-sky-400/15 ring-2 ring-[#14B8A6]/35"
-                    : avatarState === "thinking"
-                      ? "bg-amber-300/15 ring-2 ring-amber-400/35"
-                      : "bg-slate-400/5"
-              }`}
-            />
+                    ? "scale(1.04)"
+                    : "scale(1)",
+            }}
+            className={`absolute bottom-4 h-[52dvh] w-[52dvh] max-h-[620px] max-w-[620px] rounded-full transition-transform duration-150 ${
+              avatarState === "listening"
+                ? "bg-teal-400/20 ring-2 ring-teal-500/45"
+                : avatarState === "speaking"
+                  ? "bg-teal-400/15 ring-2 ring-[#14B8A6]/40"
+                  : avatarState === "thinking"
+                    ? "bg-amber-300/15 ring-2 ring-amber-400/35"
+                    : "bg-slate-400/5"
+            }`}
+          />
 
-            <MusafirAvatarCanvas
-              state={avatarState}
-              getViseme={getViseme}
-              className="relative h-[300px] w-[300px] sm:h-[400px] sm:w-[400px] lg:h-[450px] lg:w-[450px]"
-            />
-          </div>
+          <MusafirAvatarCanvas
+            state={avatarState}
+            getViseme={getViseme}
+            className="relative h-[58dvh] w-[58dvh] min-h-[300px] min-w-[300px] max-h-[820px] max-w-[820px] sm:h-[68dvh] sm:w-[68dvh] lg:h-[74dvh] lg:w-[74dvh]"
+          />
+        </div>
 
-          {/* Crisp Conversational Status & Live Subtitle */}
-          <div className="mt-2 flex items-center justify-center gap-2 text-sm font-bold tracking-wide text-[#0A1A3A] sm:text-base">
-            {avatarState === "thinking" && <Loader2 className="h-4 w-4 animate-spin text-[#14B8A6]" />}
+        {/* FLOATING LIVE CAPTION + CONFIRMATION STRIP ABOVE DOCK (DOES NOT COVER FACE) */}
+        <div className="relative z-20 mb-2.5 flex w-full max-w-2xl flex-col items-center px-3 sm:px-4">
+          <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/85 px-3 py-0.5 text-xs font-bold tracking-wide text-[#0A1A3A] shadow-sm backdrop-blur-md">
+            {avatarState === "thinking" && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#14B8A6]" />}
             <span>{statusHeadline}</span>
           </div>
 
-          <div className="mt-2.5 w-full max-w-2xl rounded-2xl border border-slate-200/90 bg-white/85 px-5 py-3.5 text-sm shadow-sm backdrop-blur-sm">
-            {liveUserUtterance && (
-              <div className="mb-1 text-xs font-medium text-[#14B8A6]">
-                You: &ldquo;{liveUserUtterance}&rdquo;
-              </div>
-            )}
-            {latestAssistant ? (
-              <p className="whitespace-pre-wrap leading-relaxed text-[#1E293B]">{latestAssistant.content}</p>
-            ) : (
-              <p className="text-slate-600">
-                Press the microphone and speak naturally in English, Hindi, or Gujarati — or type below.
-              </p>
-            )}
+          {(liveUserUtterance || latestAssistant || friendlyNotice) && (
+            <div className="max-h-28 w-full overflow-y-auto rounded-2xl border border-white/80 bg-white/85 px-4 py-2.5 text-center text-xs shadow-sm backdrop-blur-md sm:text-sm">
+              {liveUserUtterance && (
+                <div className="mb-0.5 text-[11px] font-medium text-[#14B8A6]">
+                  You: &ldquo;{liveUserUtterance}&rdquo;
+                </div>
+              )}
+              {latestAssistant && (
+                <p className="leading-snug text-[#1E293B]">{latestAssistant.content}</p>
+              )}
+              {friendlyNotice && (
+                <p className="mt-1 text-[11px] font-medium text-amber-800">{friendlyNotice}</p>
+              )}
 
-            {latestAssistant?.pending_approval_id && (
-              <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 p-3 text-left text-xs text-amber-950">
-                <div className="font-bold">Confirmation Required Before External Action</div>
-                {approvalStatusMap[latestAssistant.pending_approval_id] ? (
-                  <div className="mt-1 font-semibold text-emerald-800">
-                    {approvalStatusMap[latestAssistant.pending_approval_id]}
-                  </div>
-                ) : (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "approve")}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#14B8A6] px-3 py-1.5 font-semibold text-white hover:bg-teal-600"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Confirm &amp; Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "reject")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      Cancel Draft
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {friendlyNotice && (
-            <div className="mt-2.5 w-full max-w-2xl rounded-xl border border-amber-200 bg-amber-50/95 px-4 py-2 text-xs font-medium text-amber-900">
-              {friendlyNotice}
+              {latestAssistant?.pending_approval_id && (
+                <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50/95 p-2.5 text-left text-xs text-amber-950">
+                  <div className="font-bold">Confirm Before Sending Externally</div>
+                  {approvalStatusMap[latestAssistant.pending_approval_id] ? (
+                    <div className="mt-1 font-semibold text-emerald-800">
+                      {approvalStatusMap[latestAssistant.pending_approval_id]}
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "approve")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#14B8A6] px-3 py-1 font-semibold text-white hover:bg-teal-600"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Confirm &amp; Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "reject")}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1 font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* BOTTOM VOICE-FIRST INTERACTION DOCK */}
-        <section className="mt-4 w-full max-w-3xl rounded-3xl border border-slate-200/90 bg-white/90 p-4 shadow-lg backdrop-blur-md">
-          <div className="flex flex-wrap items-center justify-center gap-2.5 sm:justify-between">
-            {/* Primary Tactile Mic Orb + Interrupt */}
-            <div className="flex items-center gap-2.5">
+        {/* FLOATING BOTTOM INTERACTION DOCK (PROMINENT MIC ORB + TEXT + CONTROLS) */}
+        <section className="relative z-30 mx-auto mb-3 w-[calc(100%-1rem)] max-w-4xl rounded-3xl border border-white/80 bg-white/88 px-3.5 py-3 shadow-xl backdrop-blur-xl sm:mb-5 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            {/* Prominent Circular Primary Microphone Orb */}
+            <button
+              type="button"
+              onClick={handleMicButton}
+              aria-label={avatarState === "listening" ? "Send Speech" : "Speak to MUSAFIR"}
+              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full shadow-md transition-all sm:h-14 sm:w-14 ${
+                avatarState === "listening"
+                  ? "bg-[#14B8A6] text-white ring-4 ring-teal-500/35"
+                  : "bg-[#0A1A3A] text-white hover:scale-105 hover:bg-[#17306B]"
+              }`}
+            >
+              {avatarState === "listening" ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+            </button>
+
+            {avatarState === "listening" && (
+              <div className="flex h-6 items-center gap-1" aria-label="Live microphone input level">
+                {[0.3, 0.65, 1.0, 0.65, 0.3].map((scale, i) => (
+                  <span
+                    key={i}
+                    style={{ height: `${Math.max(6, Math.round(6 + micVolume * 18 * scale))}px` }}
+                    className="w-1 rounded-full bg-[#14B8A6] transition-all duration-75"
+                  />
+                ))}
+              </div>
+            )}
+
+            {avatarState === "speaking" && (
               <button
                 type="button"
-                onClick={handleMicButton}
-                className={`relative inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold shadow-sm transition-all ${
-                  avatarState === "listening"
-                    ? "bg-[#14B8A6] text-white ring-4 ring-teal-500/25"
-                    : "bg-[#0A1A3A] text-white hover:bg-[#17306B]"
-                }`}
+                onClick={() => stopSpeechOutput(true)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
               >
-                {avatarState === "listening" ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                {avatarState === "listening" ? "Send Speech" : "Speak to MUSAFIR"}
+                <Square className="h-3 w-3" />
+                Interrupt
               </button>
+            )}
 
-              {avatarState === "listening" && (
-                <div className="flex h-6 items-center gap-1 px-1" aria-label="Live microphone input level">
-                  {[0.25, 0.55, 0.85, 0.55, 0.25].map((scale, i) => (
-                    <span
-                      key={i}
-                      style={{ height: `${Math.max(6, Math.round(6 + micVolume * 18 * scale))}px` }}
-                      className="w-1 rounded-full bg-[#14B8A6] transition-all duration-75"
-                    />
-                  ))}
-                </div>
-              )}
+            {/* Text Input Pill */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendTurn(undefined, "text");
+              }}
+              className="flex min-w-[200px] flex-1 items-center gap-2"
+            >
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  language === "hi"
+                    ? "बोलें या लिखें — मुसाफ़िर दोनों में जवाब देगा..."
+                    : language === "gu"
+                      ? "બોલો કે લખો — મુસાફિર અવાજમાં જવાબ આપશે..."
+                      : "Speak or type a message — MUSAFIR replies with voice & text..."
+                }
+                className="w-full rounded-full border border-slate-200 bg-[#F8F7F4] px-4 py-2.5 text-sm text-[#0A1A3A] focus:border-[#14B8A6] focus:bg-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={avatarState === "thinking" || !input.trim()}
+                aria-label="Send message"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0A1A3A] text-white transition-colors hover:bg-[#17306B] disabled:opacity-45 sm:w-auto sm:gap-1.5 sm:px-4"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span className="hidden text-xs font-semibold sm:inline">Send</span>
+              </button>
+            </form>
 
-              {avatarState === "speaking" && (
-                <button
-                  type="button"
-                  onClick={() => stopSpeechOutput(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-100"
-                >
-                  <Square className="h-3.5 w-3.5" />
-                  Interrupt
-                </button>
-              )}
-            </div>
-
-            {/* Secondary Voice Controls */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Voice On/Off, Hands-Free & Reset */}
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -820,76 +863,45 @@ export default function MusafirStudioPage() {
                   setAutoSpeak(next);
                   if (!next) stopSpeechOutput(false);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold transition-colors ${
                   autoSpeak
                     ? "border-teal-200 bg-teal-50 text-teal-800"
                     : "border-slate-200 bg-white text-slate-600"
                 }`}
               >
                 {autoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-                {autoSpeak ? "Voice On" : "Muted"}
+                <span className="hidden md:inline">{autoSpeak ? "Voice On" : "Muted"}</span>
               </button>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={continuousMode}
                   onChange={(e) => setContinuousMode(e.target.checked)}
                   className="rounded border-slate-300"
                 />
-                Hands-Free
+                <span className="hidden sm:inline">Hands-Free</span>
               </label>
 
               <button
                 type="button"
                 onClick={handleNewConversation}
-                title="Reset session"
-                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                title="Reset conversation"
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white p-2 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:px-2.5"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Reset
               </button>
             </div>
           </div>
 
-          {/* Accessible Inline Text Alternative (Spoken automatically when Voice On) */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendTurn(undefined, "text");
-            }}
-            className="mt-3 flex items-center gap-2"
-          >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                language === "hi"
-                  ? "कोई भी सवाल पूछें — मुसाफ़िर बोलकर और लिखकर दोनों तरह जवाब देगा..."
-                  : language === "gu"
-                    ? "કોઈ પણ પ્રશ્ન લખો — મુસાફિર અવાજ અને લખાણ બંનેમાં જવાબ આપશે..."
-                    : "Type a message anytime — MUSAFIR speaks & answers right back..."
-              }
-              className="flex-1 rounded-full border border-slate-200 bg-[#F8F7F4] px-4 py-2.5 text-sm text-[#0A1A3A] focus:border-[#14B8A6] focus:bg-white focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={avatarState === "thinking" || !input.trim()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#0A1A3A] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#17306B] disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" />
-              Send
-            </button>
-          </form>
-
-          {/* Compact Functional TradeCheck Context Prompts */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+          {/* Sleek One-Line Functional TradeCheck Quick Prompts */}
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
             {QUICK_PROMPTS[language].map((prompt) => (
               <button
                 key={prompt}
                 type="button"
                 onClick={() => void sendTurn(prompt, "text")}
-                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#14B8A6] hover:bg-white hover:text-[#0A1A3A]"
+                className="rounded-full border border-slate-200/80 bg-[#F8F7F4] px-2.5 py-0.5 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#14B8A6] hover:bg-white hover:text-[#0A1A3A]"
               >
                 {prompt}
               </button>
@@ -937,15 +949,15 @@ export default function MusafirStudioPage() {
               ))}
             </select>
 
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600">
+            <div className="grid grid-cols-1 gap-1.5 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 sm:grid-cols-2">
               <div className="min-w-0">
                 Voice:{" "}
                 <span className="break-all font-mono font-semibold">
-                  {statusInfo?.tts_provider || "edge_neural_baritone"}
+                  {statusInfo?.tts_provider || "kokoro_local_baritone"}
                 </span>
               </div>
               <div className="min-w-0">
-                Speech-to-Text:{" "}
+                STT:{" "}
                 <span className="break-all font-mono font-semibold">
                   {statusInfo?.stt_provider || "local_faster_whisper"}
                 </span>

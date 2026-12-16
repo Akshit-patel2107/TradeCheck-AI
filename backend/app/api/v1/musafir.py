@@ -281,6 +281,8 @@ async def musafir_realtime_ws(websocket: WebSocket):
                         if turn_payload.get("speak", True):
                             sentences = split_speech_sentences(reply.content, language=reply.language)  # type: ignore[arg-type]
                             total = len(sentences)
+                            # Stream sentences sequentially on CPU so Sentence 0 renders uncontended (~1s)
+                            # and plays immediately without ONNX thread-pool contention, halting on interrupt.
                             for idx, sentence in enumerate(sentences):
                                 synth = await asyncio.to_thread(synthesize_speech, sentence, reply.language)  # type: ignore[arg-type]
                                 await websocket.send_json({
