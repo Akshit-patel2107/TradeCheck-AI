@@ -1,77 +1,32 @@
-export type AvatarState =
-  | "idle"
-  | "listening"
-  | "thinking"
-  | "speaking"
-  | "success"
-  | "interrupted"
-  | "error";
-
-export type AvatarExpression = "attentive" | "happy" | "serious" | "explanatory";
-
-export interface VisemeCue {
-  t0: number;
-  t1: number;
-  v: string;
-  jaw: number;
-  close: number;
-  funnel: number;
-  pucker: number;
-  stretch: number;
+export interface AudioWaveformSample {
+  bars: number[]; // 24 normalized real audio bands in 0..1
+  energy: number; // 0..1 aggregate RMS
 }
 
-export interface VisemeFrame {
-  aperture: number; // 0..1 jaw open
-  lipClose: number; // 0..1 bilabial/silence closure
-  funnel: number; // 0..1 O/CH lip funnel
-  pucker: number; // 0..1 OO/U lip pucker
-  spread: number; // -0.5..0.8 horizontal lip stretch (- rounded, + wide)
-  round: number; // 0..1 combined rounding
-  energy: number; // 0..1 vocal energy for head cadence
-  smile: number; // 0..1 natural expression smile
-  browBias: number; // -1..+1 emotional brow tone (serious vs happy/explanatory)
-  visemeCode: string;
-}
-
-const ZERO_VISEME: VisemeFrame = {
-  aperture: 0,
-  lipClose: 1.0,
-  funnel: 0,
-  pucker: 0,
-  spread: 0.04,
-  round: 0,
-  energy: 0,
-  smile: 0.14,
-  browBias: 0.1,
-  visemeCode: "sil",
-};
+const ZERO_BANDS = new Array<number>(24).fill(0);
 
 /**
- * Audio-clock-synchronized Web Audio + 15-Viseme Phonetic Lip-Sync Driver.
- * Schedules phoneme viseme cues directly against HTMLAudioElement.currentTime
- * (zero drift), blended with live F1/F2 acoustic energy and instant interrupt reset.
+ * Real-time Web Audio AnalyserNode sampler for Audio Playback & Waveform display.
+ * Drives live spectrum bars strictly from real decoded audio energy (never fake timers),
+ * and resets to zero immediately on stop() / interrupt().
  */
-export class LipSyncDriver {
+export class AudioWaveformSampler {
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private freqBins: Uint8Array<ArrayBuffer> | null = null;
-  private timeBins: Uint8Array<ArrayBuffer> | null = null;
   private connectedElements = new WeakSet<HTMLMediaElement>();
-  private audioEl: HTMLAudioElement | null = null;
-  private visemes: VisemeCue[] = [];
-
   private active = false;
-  private current: VisemeFrame = { ...ZERO_VISEME };
 
-  attachAudioElement(el: HTMLAudioElement, visemes?: VisemeCue[]) {
-    this.audioEl = el;
-    this.visemes = Array.isArray(visemes) ? visemes : [];
+  attachAudioElement(el: HTMLAudioElement) {
     if (typeof window === "undefined") return;
     try {
       const Ctx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return;
+      if (!Ctx) {
+        this.active = true;
+        return;
+      }
       if (!this.audioCtx) {
         this.audioCtx = new Ctx();
       }
@@ -80,10 +35,9 @@ export class LipSyncDriver {
       }
       if (!this.analyser) {
         this.analyser = this.audioCtx.createAnalyser();
-        this.analyser.fftSize = 512;
-        this.analyser.smoothingTimeConstant = 0.36;
+        this.analyser.fftSize = 128;
+        this.analyser.smoothingTimeConstant = 0.45;
         this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
-        this.timeBins = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
       }
       if (!this.connectedElements.has(el)) {
         const src = this.audioCtx.createMediaElementSource(el);
@@ -93,183 +47,40 @@ export class LipSyncDriver {
       }
       this.active = true;
     } catch {
-      this.active = true; // Keep audio.currentTime viseme scheduling active even if analyser unavailable
+      this.active = true;
     }
   }
 
   stop() {
     this.active = false;
-    this.audioEl = null;
-    this.visemes = [];
   }
 
-  private sampleVisemeAt(clockMs: number): VisemeCue | null {
-    const cues = this.visemes;
-    if (!cues.length) return null;
-    for (let i = 0; i < cues.length; i++) {
-      const c = cues[i];
-      if (clockMs >= c.t0 && clockMs <= c.t1) {
-        // Coarticulation: smoothly blend across final 22ms into next cue
-        const next = cues[i + 1];
-        const remaining = c.t1 - clockMs;
-        if (next && remaining < 22) {
-          const alpha = 1 - remaining / 22;
-          return {
-            t0: c.t0,
-            t1: c.t1,
-            v: c.v,
-            jaw: c.jaw + (next.jaw - c.jaw) * alpha,
-            close: c.close + (next.close - c.close) * alpha,
-            funnel: c.funnel + (next.funnel - c.funnel) * alpha,
-            pucker: c.pucker + (next.pucker - c.pucker) * alpha,
-            stretch: c.stretch + (next.stretch - c.stretch) * alpha,
-          };
-        }
-        return c;
-      }
+  sample(): AudioWaveformSample {
+    if (!this.active || !this.analyser || !this.freqBins) {
+      return { bars: ZERO_BANDS, energy: 0 };
     }
-    return cues[cues.length - 1];
-  }
-
-  sample(state: AvatarState, expression: AvatarExpression = "attentive"): VisemeFrame {
-    let targetA = 0;
-    let targetClose = 1.0;
-    let targetFunnel = 0;
-    let targetPucker = 0;
-    let targetS = 0.04;
-    let targetR = 0;
-    let targetE = 0;
-    let vCode = "sil";
-
-    let targetSmile =
-      state === "success"
-        ? 0.42
-        : state === "idle"
-          ? 0.22
-          : state === "listening"
-            ? 0.14
-            : state === "thinking"
-              ? 0.04
-              : 0.12;
-    let targetBrowBias = state === "listening" ? 0.35 : state === "thinking" ? -0.18 : 0.1;
-
-    if (state === "speaking" || state === "idle") {
-      if (expression === "happy") {
-        targetSmile = state === "speaking" ? 0.34 : 0.30;
-        targetBrowBias = 0.40;
-      } else if (expression === "serious") {
-        targetSmile = 0.0;
-        targetBrowBias = -0.45;
-      } else if (expression === "explanatory") {
-        targetSmile = 0.12;
-        targetBrowBias = 0.32;
-      }
+    this.analyser.getByteFrequencyData(this.freqBins);
+    const bars: number[] = [];
+    let sum = 0;
+    const binStep = Math.max(1, Math.floor(this.freqBins.length / 24));
+    for (let i = 0; i < 24; i++) {
+      const idx = Math.min(this.freqBins.length - 1, i * binStep);
+      const val = this.freqBins[idx] / 255;
+      bars.push(val);
+      sum += val;
     }
-
-    if (state === "speaking" && this.active) {
-      let rms = 0;
-      let f1 = 0;
-      let f2 = 0;
-      if (this.analyser && this.freqBins && this.timeBins && this.audioCtx) {
-        this.analyser.getByteTimeDomainData(this.timeBins);
-        let sumSq = 0;
-        for (let i = 0; i < this.timeBins.length; i++) {
-          const n = (this.timeBins[i] - 128) / 128;
-          sumSq += n * n;
-        }
-        rms = Math.sqrt(sumSq / this.timeBins.length);
-
-        this.analyser.getByteFrequencyData(this.freqBins);
-        const nyquist = this.audioCtx.sampleRate / 2;
-        const binHz = nyquist / this.freqBins.length;
-        let f1Sum = 0;
-        let f1Count = 0;
-        let f2Sum = 0;
-        let f2Count = 0;
-        for (let i = 0; i < this.freqBins.length; i++) {
-          const hz = i * binHz;
-          if (hz >= 85 && hz <= 950) {
-            f1Sum += this.freqBins[i];
-            f1Count++;
-          } else if (hz > 950 && hz <= 3800) {
-            f2Sum += this.freqBins[i];
-            f2Count++;
-          }
-        }
-        f1 = f1Count ? f1Sum / f1Count / 255 : 0;
-        f2 = f2Count ? f2Sum / f2Count / 255 : 0;
-      }
-
-      const el = this.audioEl;
-      const clockMs = el ? Math.max(0, el.currentTime * 1000 - 22) : 0;
-      const cue = el && !el.paused && !el.ended ? this.sampleVisemeAt(clockMs) : null;
-
-      if (cue) {
-        vCode = cue.v;
-        const energyGate = rms > 0.01 ? Math.min(1.18, 0.72 + rms * 3.8) : 0.85;
-        if (cue.v === "sil" || cue.v === "PP") {
-          targetA = 0;
-          targetClose = 1.0;
-          targetFunnel = cue.funnel;
-          targetPucker = cue.pucker;
-          targetS = 0;
-          targetR = cue.pucker;
-          targetE = cue.v === "PP" ? 0.35 : 0;
-        } else {
-          targetA = Math.min(1, cue.jaw * energyGate);
-          targetClose = cue.close;
-          targetFunnel = cue.funnel;
-          targetPucker = cue.pucker;
-          targetS = cue.stretch;
-          targetR = Math.max(cue.funnel * 0.72, cue.pucker);
-          targetE = Math.min(1, Math.max(cue.jaw * 0.9, rms * 5.2));
-        }
-      } else if (this.analyser) {
-        // Fallback when chunk carries no viseme timeline (never random motion; strictly vocal envelope)
-        const syllableDrive = Math.min(1, rms * 5.2);
-        const vowelDrive = Math.min(1, f1 * 2.5);
-        const combined = syllableDrive * 0.65 + vowelDrive * 0.35;
-        if (rms < 0.014 && f1 < 0.03) {
-          targetA = 0;
-          targetClose = 1.0;
-          targetE = 0;
-        } else {
-          targetA = Math.min(0.85, Math.pow(combined, 0.8));
-          targetClose = Math.max(0, 1 - targetA * 1.4);
-          targetS = Math.max(-0.35, Math.min(0.62, (f2 - f1 * 0.48) * 1.8 + 0.08));
-          targetR = targetS < -0.08 ? Math.min(0.85, -targetS * 2.0) : 0;
-          targetFunnel = targetR * 0.6;
-          targetPucker = targetR * 0.5;
-          targetE = Math.min(1, combined * 1.1);
-        }
-      }
-    }
-
-    const atk = targetA > this.current.aperture ? 0.62 : 0.48;
-    this.current.aperture += (targetA - this.current.aperture) * atk;
-    this.current.lipClose += (targetClose - this.current.lipClose) * 0.56;
-    this.current.funnel += (targetFunnel - this.current.funnel) * 0.46;
-    this.current.pucker += (targetPucker - this.current.pucker) * 0.46;
-    this.current.spread += (targetS - this.current.spread) * 0.44;
-    this.current.round += (targetR - this.current.round) * 0.44;
-    this.current.energy += (targetE - this.current.energy) * 0.32;
-    this.current.smile += (targetSmile - this.current.smile) * 0.1;
-    this.current.browBias += (targetBrowBias - this.current.browBias) * 0.09;
-    this.current.visemeCode = vCode;
-
-    return this.current;
+    return { bars, energy: Math.min(1, (sum / 24) * 1.45) };
   }
 }
 
 export interface MicSessionCallbacks {
-  onVolume: (level: number) => void;
+  onVolume: (level: number, bands?: number[]) => void;
   onComplete: (audioBlob: Blob) => void;
   onError: (friendlyMessage: string) => void;
 }
 
 /**
- * Browser-independent microphone recorder with Web Audio VAD.
- * Can seamlessly inherit an already-open AEC stream during voice barge-in so no opening words are lost.
+ * Browser microphone recorder with real Web Audio AnalyserNode VAD & 24-band levels.
  */
 export class MicRecorderSession {
   private stream: MediaStream | null = null;
@@ -292,7 +103,7 @@ export class MicRecorderSession {
       this.stream = existingStream;
     } else {
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-        cb.onError("Audio capture isn't supported in this browser. Type your message below instead.");
+        cb.onError("Microphone capture isn't supported in this browser. Type your question below instead.");
         return false;
       }
 
@@ -308,12 +119,12 @@ export class MicRecorderSession {
         const name = err?.name || "";
         if (name === "NotAllowedError" || name === "PermissionDeniedError") {
           cb.onError(
-            "I need microphone permission to hear you. You can enable it in your browser settings or type your message instead."
+            "Microphone access was declined. Enable permission in your browser settings or type below."
           );
         } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-          cb.onError("No microphone was detected on your device. You can type your message below anytime.");
+          cb.onError("No microphone detected on this device. You can type your question below.");
         } else {
-          cb.onError("I couldn't open your microphone right now. Feel free to type your message below.");
+          cb.onError("Could not access the microphone right now. Please type your message below.");
         }
         return false;
       }
@@ -334,7 +145,7 @@ export class MicRecorderSession {
         : new MediaRecorder(this.stream);
     } catch {
       this.cleanupTracks();
-      cb.onError("Voice recording isn't supported on this browser configuration. Type your question below.");
+      cb.onError("Voice recording isn't supported in this browser. Type your question below.");
       return false;
     }
 
@@ -365,10 +176,12 @@ export class MicRecorderSession {
       this.analyser.fftSize = 256;
       source.connect(this.analyser);
       const timeData = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
+      const freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
 
       const pollMeter = () => {
         if (!this.analyser || this.stopped) return;
         this.analyser.getByteTimeDomainData(timeData);
+        this.analyser.getByteFrequencyData(freqData);
         let sumSq = 0;
         for (let i = 0; i < timeData.length; i++) {
           const norm = (timeData[i] - 128) / 128;
@@ -376,7 +189,12 @@ export class MicRecorderSession {
         }
         const rms = Math.sqrt(sumSq / timeData.length);
         const level = Math.min(1, rms * 4.5);
-        cb.onVolume(level);
+        const bands: number[] = [];
+        const step = Math.max(1, Math.floor(freqData.length / 24));
+        for (let i = 0; i < 24; i++) {
+          bands.push(freqData[Math.min(freqData.length - 1, i * step)] / 255);
+        }
+        cb.onVolume(level, bands);
 
         const now = performance.now();
         if (rms > 0.024) {
@@ -384,7 +202,6 @@ export class MicRecorderSession {
           this.lastLoudAt = now;
         }
 
-        // Fast 380ms end-of-speech turnaround once real voice utterance has lasted >= 350ms
         if (
           autoStopOnSilence &&
           this.speechDetectedAt > 0 &&
@@ -452,8 +269,7 @@ export class MicRecorderSession {
 }
 
 /**
- * Monitors an AEC-filtered mic stream while MUSAFIR is speaking so users can naturally barge in by speaking.
- * Passes the live stream straight to MicRecorderSession without cutting off opening words.
+ * Monitors AEC-filtered microphone stream during playback so users can interrupt naturally.
  */
 export class BargeInMonitor {
   private stream: MediaStream | null = null;
@@ -499,12 +315,11 @@ export class BargeInMonitor {
           sumSq += n * n;
         }
         const rms = Math.sqrt(sumSq / buf.length);
-        // Require sustained speech > 180ms after brief 350ms playback warmup to ignore initial click
         if (performance.now() - startedAt > 350 && rms > 0.048) {
           consecutiveLoud++;
           if (consecutiveLoud >= 10) {
             const handoff = this.stream;
-            this.stream = null; // keep tracks alive for MicRecorderSession
+            this.stream = null;
             this.stop();
             onSpeechInterrupt(handoff);
             return;

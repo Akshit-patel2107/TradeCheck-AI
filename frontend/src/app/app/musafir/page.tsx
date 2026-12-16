@@ -9,158 +9,211 @@ import {
   CheckCircle2,
   Languages,
   Loader2,
-  MessageSquare,
   Mic,
   MicOff,
-  PhoneOff,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   Radio,
   RotateCcw,
   Send,
-  ShieldCheck,
+  Settings,
+  SlidersHorizontal,
   Square,
+  Upload,
   Volume2,
   VolumeX,
   X,
   XCircle,
 } from "lucide-react";
-import { MusafirAvatarCanvas } from "@/components/musafir/MusafirAvatarCanvas";
+import {
+  IntelligenceDrawerPanel,
+  type WorkspacePulseData,
+} from "@/components/musafir/IntelligenceDrawerPanel";
+import { VoiceAssistantStage } from "@/components/musafir/VoiceAssistantStage";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
-  AvatarExpression,
-  AvatarState,
+  createAvatarAdapter,
+  type AvatarSessionTokenPayload,
+  type IAvatarProviderAdapter,
+  type VoiceStageState,
+  VoiceOrbFallbackAdapter,
+} from "@/lib/avatarAdapter";
+import {
+  AudioWaveformSampler,
   BargeInMonitor,
-  LipSyncDriver,
   MicRecorderSession,
-  VisemeCue,
 } from "@/lib/musafirVoiceRig";
 
-interface IntelligenceCard {
-  kind: string;
-  title: string;
-  tone: "ok" | "warn" | "critical" | "info";
-  href: string;
-  metrics: { label: string; value: string }[];
-}
+type PreferredLanguage = "auto" | "en" | "hi" | "gu" | "hinglish" | "gujlish";
 
-type ResponseLanguage = "en" | "hinglish" | "gujlish";
-type LangCode = "auto" | "en" | "hi" | "gu" | "hinglish" | "gujlish";
-
-const RESPONSE_LANGUAGE_OPTIONS: {
-  code: ResponseLanguage;
-  label: string;
-  shortLabel: string;
-  hint: string;
-}[] = [
-  {
-    code: "en",
-    label: "English",
-    shortLabel: "English",
-    hint: "Respond in crisp Indian/international trade English",
-  },
-  {
-    code: "hinglish",
-    label: "हिंदी + English (Hinglish)",
-    shortLabel: "Hinglish",
-    hint: "Natural Hindi + English trade conversation",
-  },
-  {
-    code: "gujlish",
-    label: "ગુજરાતી + English (Gujlish)",
-    shortLabel: "Gujlish",
-    hint: "Natural Gujarati + English trade conversation",
-  },
+const LANGUAGE_OPTIONS: { code: PreferredLanguage; label: string; hint: string }[] = [
+  { code: "auto", label: "Auto Detect", hint: "Detects EN, हिंदी, ગુજરાતી, Hinglish & Gujlish" },
+  { code: "en", label: "English", hint: "Respond in international trade English" },
+  { code: "hi", label: "हिंदी (Hindi)", hint: "हिंदी (देवनागरी) और सही ट्रेड शब्दावली में उत्तर" },
+  { code: "gu", label: "ગુજરાતી (Gujarati)", hint: "ગુજરાતી લિપિ અને સાચા ટ્રેડ શબ્દોમાં જવાબ" },
+  { code: "hinglish", label: "Hinglish", hint: "Natural Hindi + English business conversation" },
+  { code: "gujlish", label: "Gujlish", hint: "Natural Gujarati + English business conversation" },
 ];
 
-const LANG_BADGE_NAMES: Record<string, string> = {
-  auto: "Auto Detect",
-  en: "English",
-  hi: "हिंदी",
-  gu: "ગુજરાતી",
-  hinglish: "Hinglish",
-  gujlish: "Gujlish",
-  mixed: "Code-Mixed",
-};
-
-const QUICK_PROMPTS: Record<ResponseLanguage, string[]> = {
-  en: [
-    "Where is my latest shipment?",
-    "Show me overdue invoices",
+const QUICK_PROMPTS: Record<PreferredLanguage, string[]> = {
+  auto: [
     "Check my pending document discrepancies",
-    "Give me an update on my transactions",
+    "Where is my latest shipment?",
+    "Mera shipment abhi tak port pe kyu nahi aaya?",
+    "Aa invoice ma GST calculation sachu che?",
+  ],
+  en: [
+    "Check my pending document discrepancies",
+    "Where is my latest shipment?",
+    "Is everything compliant?",
+    "Show me overdue invoices",
+  ],
+  hi: [
+    "मेरा ताज़ा शिपमेंट अभी कहाँ है?",
+    "दस्तावेज़ों में कोई विसंगति है क्या?",
+    "मुझे HS code और import duty जांचनी है।",
+    "मेरे बकाया इनवॉइस दिखाएं।",
+  ],
+  gu: [
+    "મારું shipment customs માં અટક્યું છે.",
+    "મારા દસ્તાવેજોમાં કોઈ ભૂલ છે કે નહીં?",
+    "બાકી ઇન્વૉઇસ અને પેમેન્ટ બતાવો.",
+    "આ પ્રોડક્ટ માટે સાચો HS Code જણાવો.",
   ],
   hinglish: [
     "Mera shipment abhi tak port pe kyu nahi aaya?",
+    "Check karo ki koi document discrepancy hai kya?",
     "Mujhe HS code aur import duty check karni hai.",
-    "Can you check karo ki mera payment release hua ya nahi?",
-    "Bhai, iska customs clearance complete hua ke nahi?",
+    "Koi overdue buyer invoice hai abhi?",
   ],
   gujlish: [
     "Aa invoice ma GST calculation sachu che?",
     "Mare China mathi India ma goods import karva che.",
+    "Check karo ke document verification pending chhe?",
     "Maru payment release thayu ke baaki chhe?",
-    "Mara trade no aaj no update aapo.",
   ],
 };
 
+interface TurnCard {
+  kind: string;
+  title: string;
+  tone?: string;
+  href?: string;
+  is_demo?: boolean;
+  cta_label?: string;
+  cta_href?: string;
+  checklist?: {
+    document_type: string;
+    uploaded: boolean;
+    status: string;
+    verification: string;
+  }[];
+  metrics?: { label: string; value: string }[];
+  explanation?: string;
+  suggested_correction?: string;
+}
+
+interface TurnMessage {
+  id: string;
+  role: "user" | "assistant";
+  language: string;
+  content: string;
+  detected_language?: string;
+  verification_status?: string;
+  uncertainty_note?: string;
+  provider_used?: string;
+  error_notice?: string | null;
+  pending_approval_id?: string | null;
+  intelligence_panel?: TurnCard[];
+  recommended_actions?: { label: string; href: string; action_type?: string }[];
+  citations?: { source: string; detail?: string }[];
+}
+
 interface QueuedChunk {
   text: string;
-  language: LangCode;
+  language: PreferredLanguage;
   audio_b64?: string | null;
   content_type?: string;
-  visemes?: VisemeCue[];
-  duration_ms?: number;
   voice_unavailable?: boolean;
   user_notice?: string;
 }
 
-export default function MusafirStudioPage() {
+export default function MusafirConsultantPage() {
   const { activeOrg, organisations, switchOrganisation } = useAuth();
   const qc = useQueryClient();
 
-  const [language, setLanguage] = useState<ResponseLanguage>("en");
-  const [showLangSettings, setShowLangSettings] = useState(false);
-  const [detectedStyleLabel, setDetectedStyleLabel] = useState<string | null>(null);
+  const [language, setLanguage] = useState<PreferredLanguage>("auto");
+  const [showLangMenu, setShowLangMenu] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [showIntelPanel, setShowIntelPanel] = useState(true);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [contextTxId, setContextTxId] = useState<string>("");
   const [input, setInput] = useState("");
-  const [liveUserUtterance, setLiveUserUtterance] = useState("");
-  const [avatarState, setAvatarState] = useState<AvatarState>("idle");
-  const [expression, setExpression] = useState<AvatarExpression>("attentive");
-  const [intelligenceCards, setIntelligenceCards] = useState<IntelligenceCard[]>([]);
-  const [micVolume, setMicVolume] = useState(0);
-  const [autoSpeak, setAutoSpeak] = useState(true);
-  const [continuousMode, setContinuousMode] = useState(false);
-  const [showDrawer, setShowDrawer] = useState(false);
+
+  const [stageState, setStageState] = useState<VoiceStageState>("ready");
+  const [audioBands, setAudioBands] = useState<number[]>(() => new Array(24).fill(0));
+  const [audioEnergy, setAudioEnergy] = useState(0);
   const [friendlyNotice, setFriendlyNotice] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [continuousMode, setContinuousMode] = useState(false);
   const [approvalStatusMap, setApprovalStatusMap] = useState<Record<string, string>>({});
+  const [lastTtfaMs, setLastTtfaMs] = useState<number | null>(null);
+  const [lastInterruptMs, setLastInterruptMs] = useState<number | null>(null);
 
-  const lipSyncRef = useRef<LipSyncDriver | null>(null);
-  if (!lipSyncRef.current && typeof window !== "undefined") {
-    lipSyncRef.current = new LipSyncDriver();
-  }
+  // Replaceable Avatar Adapter State
+  const adapterRef = useRef<IAvatarProviderAdapter>(new VoiceOrbFallbackAdapter());
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoReady, setVideoReady] = useState(false);
+  const [avatarDisclosure, setAvatarDisclosure] = useState<string>(
+    "External digital human credentials not configured — audio waveform active."
+  );
+  const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null);
+  const retryAttemptRef = useRef(0);
 
   const micSessionRef = useRef<MicRecorderSession | null>(null);
   const bargeInRef = useRef<BargeInMonitor | null>(null);
+  const waveformRef = useRef<AudioWaveformSampler | null>(null);
+  if (!waveformRef.current && typeof window !== "undefined") {
+    waveformRef.current = new AudioWaveformSampler();
+  }
+
   const wsRef = useRef<WebSocket | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const playbackQueueRef = useRef<QueuedChunk[]>([]);
   const isPlayingQueueRef = useRef(false);
-  const pendingApprovalEndStateRef = useRef(false);
+  const turnStartPerfRef = useRef<number | null>(null);
   const continuousModeRef = useRef(continuousMode);
   const languageRef = useRef(language);
   const autoSpeakRef = useRef(autoSpeak);
-  const expressionRef = useRef(expression);
   const selectedConvIdRef = useRef(selectedConvId);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const stageStateRef = useRef(stageState);
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
   continuousModeRef.current = continuousMode;
   languageRef.current = language;
   autoSpeakRef.current = autoSpeak;
-  expressionRef.current = expression;
   selectedConvIdRef.current = selectedConvId;
+  stageStateRef.current = stageState;
+
+  // Responsive collapse default on smaller screens
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setShowIntelPanel(false);
+    }
+  }, []);
+
+  // Load saved language preference cleanly
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("tc_musafir_resp_lang") as PreferredLanguage | null;
+      if (stored && LANGUAGE_OPTIONS.some((o) => o.code === stored)) {
+        setLanguage(stored);
+      }
+    }
+  }, []);
 
   const { data: statusInfo } = useQuery<any>({
     queryKey: ["musafir-status", activeOrg?.id],
@@ -174,40 +227,12 @@ export default function MusafirStudioPage() {
     enabled: Boolean(activeOrg),
   });
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("tc_musafir_resp_lang");
-      if (stored === "en" || stored === "hinglish" || stored === "gujlish") {
-        setLanguage(stored);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const srv = prefInfo?.preferred_language;
-    if (srv === "en" || srv === "hinglish" || srv === "gujlish") {
-      setLanguage(srv);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("tc_musafir_resp_lang", srv);
-      }
-    }
-  }, [prefInfo?.preferred_language]);
-
-  const handleSelectResponseLanguage = useCallback(async (nextLang: ResponseLanguage) => {
-    setLanguage(nextLang);
-    setShowLangSettings(false);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("tc_musafir_resp_lang", nextLang);
-    }
-    try {
-      await apiFetch("/musafir/preferences", {
-        method: "PATCH",
-        body: JSON.stringify({ preferred_language: nextLang }),
-      });
-    } catch {
-      // Keep optimistic UI language; non-blocking if preference sync retries later
-    }
-  }, []);
+  const { data: pulseData, isLoading: pulseLoading } = useQuery<WorkspacePulseData>({
+    queryKey: ["musafir-workspace-pulse", activeOrg?.id, contextTxId],
+    queryFn: () =>
+      apiFetch(`/musafir/workspace-pulse${contextTxId ? `?transaction_id=${contextTxId}` : ""}`),
+    enabled: Boolean(activeOrg),
+  });
 
   const { data: conversations = [] } = useQuery<any[]>({
     queryKey: ["musafir-convs", activeOrg?.id],
@@ -222,44 +247,110 @@ export default function MusafirStudioPage() {
   });
 
   useEffect(() => {
+    const srv = prefInfo?.preferred_language as PreferredLanguage | undefined;
+    if (srv && LANGUAGE_OPTIONS.some((o) => o.code === srv)) {
+      setLanguage(srv);
+      if (typeof window !== "undefined") localStorage.setItem("tc_musafir_resp_lang", srv);
+    }
+  }, [prefInfo?.preferred_language]);
+
+  useEffect(() => {
     if (!selectedConvId && conversations.length > 0) {
       setSelectedConvId(conversations[0].id);
     }
   }, [conversations, selectedConvId]);
 
-  const { data: messages = [] } = useQuery<any[]>({
+  const { data: messages = [] } = useQuery<TurnMessage[]>({
     queryKey: ["musafir-msgs", activeOrg?.id, selectedConvId],
     queryFn: () => apiFetch(`/musafir/conversations/${selectedConvId}/messages`),
     enabled: Boolean(activeOrg && selectedConvId),
   });
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, showDrawer]);
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
 
-  const getViseme = useCallback(() => {
-    if (!lipSyncRef.current) {
-      return {
-        aperture: 0,
-        lipClose: 1,
-        funnel: 0,
-        pucker: 0,
-        spread: 0.04,
-        round: 0,
-        energy: 0,
-        smile: 0.14,
-        browBias: 0.1,
-        visemeCode: "sil",
-      };
+  // Real audio-driven waveform animation loop during speaking
+  useEffect(() => {
+    if (stageState !== "speaking") return;
+    let raf = 0;
+    const tick = () => {
+      if (waveformRef.current) {
+        const sample = waveformRef.current.sample();
+        setAudioBands(sample.bars);
+        setAudioEnergy(sample.energy);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [stageState]);
+
+  // Try connecting replaceable Digital Human Avatar provider with short-lived backend token
+  const connectAvatarSession = useCallback(async () => {
+    if (!activeOrg) return;
+    setRetryCountdownSec(null);
+    try {
+      const payload = await apiFetch<AvatarSessionTokenPayload>("/musafir/avatar/session", {
+        method: "POST",
+      });
+      await adapterRef.current.close();
+      const adapter = createAvatarAdapter(payload);
+      adapterRef.current = adapter;
+      if (videoRef.current) {
+        adapter.attachVideo(videoRef.current);
+      }
+      const res = await adapter.startSession(payload);
+      if (res.connected) {
+        setVideoReady(true);
+        setAvatarDisclosure(`Live digital human connected via ${adapter.providerId}.`);
+        retryAttemptRef.current = 0;
+      } else {
+        setVideoReady(false);
+        setAvatarDisclosure(
+          res.reason ||
+            payload.user_message ||
+            "External video avatar credentials not configured — using audio waveform."
+        );
+      }
+    } catch {
+      setVideoReady(false);
+      const attempt = Math.min(4, retryAttemptRef.current + 1);
+      retryAttemptRef.current = attempt;
+      const backoffSec = Math.min(30, 2 ** attempt);
+      setAvatarDisclosure("Avatar token service unreachable; audio voice mode remains active.");
+      setRetryCountdownSec(backoffSec);
     }
-    return lipSyncRef.current.sample(avatarState, expressionRef.current);
-  }, [avatarState]);
+  }, [activeOrg]);
+
+  useEffect(() => {
+    void connectAvatarSession();
+    return () => {
+      void adapterRef.current.close();
+    };
+  }, [connectAvatarSession]);
+
+  // Exponential backoff countdown for optional WebRTC retry
+  useEffect(() => {
+    if (retryCountdownSec === null) return;
+    if (retryCountdownSec <= 0) {
+      void connectAvatarSession();
+      return;
+    }
+    const timer = setTimeout(() => {
+      setRetryCountdownSec((c) => (c !== null ? c - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [connectAvatarSession, retryCountdownSec]);
 
   const stopSpeechOutput = useCallback((markInterrupted = false) => {
+    const t0 = performance.now();
     bargeInRef.current?.stop();
     playbackQueueRef.current = [];
     isPlayingQueueRef.current = false;
-    lipSyncRef.current?.stop();
+    waveformRef.current?.stop();
+    setAudioBands(new Array(24).fill(0));
+    setAudioEnergy(0);
 
     if (audioElRef.current) {
       audioElRef.current.onended = null;
@@ -268,17 +359,19 @@ export default function MusafirStudioPage() {
       audioElRef.current.currentTime = 0;
       audioElRef.current = null;
     }
+    void adapterRef.current.interrupt();
 
     if (markInterrupted) {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "interrupt" }));
       }
-      setAvatarState("interrupted");
+      setStageState("interrupted");
+      setLastInterruptMs(Math.max(1, Math.round(performance.now() - t0)));
       setTimeout(() => {
-        setAvatarState((curr) => (curr === "interrupted" ? "idle" : curr));
-      }, 600);
+        setStageState((curr) => (curr === "interrupted" ? "ready" : curr));
+      }, 650);
     } else {
-      setAvatarState((curr) => (curr === "speaking" ? "idle" : curr));
+      setStageState((curr) => (curr === "speaking" || curr === "processing" ? "ready" : curr));
     }
   }, []);
 
@@ -289,12 +382,14 @@ export default function MusafirStudioPage() {
     const next = playbackQueueRef.current.shift();
     if (!next) {
       bargeInRef.current?.stop();
-      lipSyncRef.current?.stop();
-      setAvatarState("idle");
-      if (continuousModeRef.current && !pendingApprovalEndStateRef.current) {
+      waveformRef.current?.stop();
+      setAudioBands(new Array(24).fill(0));
+      setAudioEnergy(0);
+      setStageState("ready");
+      if (continuousModeRef.current) {
         setTimeout(() => {
           startMicRecordingRef.current();
-        }, 320);
+        }, 300);
       }
       return;
     }
@@ -307,9 +402,9 @@ export default function MusafirStudioPage() {
     }
 
     isPlayingQueueRef.current = true;
-    setAvatarState("speaking");
+    setStageState("speaking");
+    adapterRef.current.setState("speaking");
 
-    // In Hands-Free mode, start live AEC speech interruption detector while MUSAFIR talks
     if (continuousModeRef.current) {
       if (!bargeInRef.current) bargeInRef.current = new BargeInMonitor();
       void bargeInRef.current.start((handedStream) => {
@@ -331,7 +426,11 @@ export default function MusafirStudioPage() {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audioElRef.current = audio;
-      lipSyncRef.current?.attachAudioElement(audio, next.visemes);
+      waveformRef.current?.attachAudioElement(audio);
+      if (turnStartPerfRef.current !== null) {
+        setLastTtfaMs(Math.round(performance.now() - turnStartPerfRef.current));
+        turnStartPerfRef.current = null;
+      }
       audio.onended = () => {
         URL.revokeObjectURL(url);
         audioElRef.current = null;
@@ -340,11 +439,11 @@ export default function MusafirStudioPage() {
       audio.onerror = () => {
         URL.revokeObjectURL(url);
         audioElRef.current = null;
-        setFriendlyNotice("I can still show you my answer here, while audio playback had a brief hiccup.");
+        setFriendlyNotice("Audio playback encountered a hiccup, while the full response remains shown below.");
         onChunkFinished();
       };
       void audio.play().catch(() => {
-        setFriendlyNotice("Browser audio autoplay was blocked — click Speak inside Conversation to hear replies aloud.");
+        setFriendlyNotice("Browser blocked automatic audio playback — click Replay on any response to hear it.");
         onChunkFinished();
       });
     } catch {
@@ -353,9 +452,9 @@ export default function MusafirStudioPage() {
   }, [stopSpeechOutput]);
 
   const enqueueSpeech = useCallback(
-    async (sentences: string[], lang: LangCode, directChunks?: QueuedChunk[]) => {
+    async (sentences: string[], lang: PreferredLanguage, directChunks?: QueuedChunk[]) => {
       if (!autoSpeakRef.current) {
-        setAvatarState("idle");
+        setStageState("ready");
         return;
       }
       if (directChunks && directChunks.length > 0) {
@@ -386,15 +485,6 @@ export default function MusafirStudioPage() {
           }
           const cType = res.headers.get("content-type") || "audio/wav";
           if (res.ok && cType.includes("audio")) {
-            let parsedVisemes: VisemeCue[] | undefined;
-            const visHeader = res.headers.get("X-Visemes");
-            if (visHeader) {
-              try {
-                parsedVisemes = JSON.parse(visHeader) as VisemeCue[];
-              } catch {
-                // optional header
-              }
-            }
             const arr = new Uint8Array(await res.arrayBuffer());
             let bin = "";
             for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
@@ -403,7 +493,6 @@ export default function MusafirStudioPage() {
               language: lang,
               audio_b64: btoa(bin),
               content_type: cType,
-              visemes: parsedVisemes,
             });
           } else {
             const meta = res.ok ? await res.json().catch(() => null) : null;
@@ -413,7 +502,7 @@ export default function MusafirStudioPage() {
               voice_unavailable: true,
               user_notice:
                 meta?.user_message ||
-                "I can still show you my answer here, while voice playback is temporarily unavailable.",
+                "Text response is ready below, while voice playback is temporarily unavailable.",
             });
           }
           playNextInQueue();
@@ -422,7 +511,7 @@ export default function MusafirStudioPage() {
             text: sentence,
             language: lang,
             voice_unavailable: true,
-            user_notice: "I can still show you my answer here, while voice playback is temporarily unavailable.",
+            user_notice: "Text response is ready below, while voice playback is temporarily unavailable.",
           });
           playNextInQueue();
         }
@@ -431,6 +520,7 @@ export default function MusafirStudioPage() {
     [playNextInQueue]
   );
 
+  // Full-duplex WebSocket streaming pipeline
   useEffect(() => {
     if (!activeOrg || typeof window === "undefined") return;
     const token = localStorage.getItem("tc_access_token");
@@ -450,47 +540,28 @@ export default function MusafirStudioPage() {
         const data = JSON.parse(ev.data);
         if (data.type === "ready") {
           setWsConnected(true);
+          if (stageStateRef.current === "connection unavailable") setStageState("ready");
         } else if (data.type === "state") {
-          if (data.state === "processing") setAvatarState("thinking");
-          else if (data.state === "interrupted") setAvatarState("interrupted");
-        } else if (data.type === "transcript") {
-          if (data.text) setLiveUserUtterance(data.text);
+          if (data.state === "processing") setStageState("processing");
+          else if (data.state === "interrupted") setStageState("interrupted");
         } else if (data.type === "stt_notice") {
-          setAvatarState("idle");
-          setFriendlyNotice(data.user_message || "I didn't catch that clearly. Could you say it again?");
+          setStageState("ready");
+          setFriendlyNotice(data.user_message || "I didn't catch that clearly. Could you repeat or type below?");
         } else if (data.type === "turn_result") {
           if (data.conversation_id && data.conversation_id !== selectedConvIdRef.current) {
             setSelectedConvId(data.conversation_id);
           }
-          if (data.message?.detected_language || data.message?.language) {
-            setDetectedStyleLabel(
-              LANG_BADGE_NAMES[data.message.detected_language || data.message.language] ||
-                data.message.language
-            );
+          if (data.message?.error_notice) {
+            setFriendlyNotice(data.message.error_notice);
+            setStageState("connection unavailable");
           }
-          if (data.message?.expression) {
-            setExpression(data.message.expression as AvatarExpression);
-          }
-          if (Array.isArray(data.message?.intelligence_panel)) {
-            setIntelligenceCards(data.message.intelligence_panel);
-          }
-          if (data.message?.explicit_switch && !data.message?.temporary_language_override) {
-            const sw = data.message.explicit_switch;
-            const normalizedSw: ResponseLanguage =
-              sw === "gu" || sw === "gujlish" ? "gujlish" : sw === "hi" || sw === "hinglish" ? "hinglish" : "en";
-            setLanguage(normalizedSw);
-            if (typeof window !== "undefined") localStorage.setItem("tc_musafir_resp_lang", normalizedSw);
-          }
-          pendingApprovalEndStateRef.current = Boolean(data.message?.pending_approval_id);
           void qc.invalidateQueries({ queryKey: ["musafir-convs", activeOrg.id] });
           void qc.invalidateQueries({ queryKey: ["musafir-msgs", activeOrg.id, data.conversation_id] });
-          if (!autoSpeakRef.current) {
-            setAvatarState("idle");
+          void qc.invalidateQueries({ queryKey: ["musafir-workspace-pulse", activeOrg.id] });
+          if (!autoSpeakRef.current && !data.message?.error_notice) {
+            setStageState("ready");
           }
         } else if (data.type === "speech_chunk") {
-          if (data.expression) {
-            setExpression(data.expression as AvatarExpression);
-          }
           if (autoSpeakRef.current) {
             void enqueueSpeech([], languageRef.current, [
               {
@@ -498,19 +569,19 @@ export default function MusafirStudioPage() {
                 language: languageRef.current,
                 audio_b64: data.audio_b64,
                 content_type: data.content_type,
-                visemes: Array.isArray(data.visemes) ? data.visemes : undefined,
-                duration_ms: typeof data.duration_ms === "number" ? data.duration_ms : undefined,
                 voice_unavailable: data.voice_unavailable,
                 user_notice: data.user_notice,
               },
             ]);
           }
         } else if (data.type === "error") {
-          setFriendlyNotice("I'm having trouble connecting right now. Give me a moment and try again.");
-          setAvatarState("error");
+          setFriendlyNotice(
+            data.user_message || "Connection temporarily unavailable. Please try again in a moment."
+          );
+          setStageState("connection unavailable");
         }
       } catch {
-        // ignore malformed frame
+        // ignore malformed JSON
       }
     };
 
@@ -529,17 +600,33 @@ export default function MusafirStudioPage() {
     };
   }, [activeOrg, enqueueSpeech, qc, stopSpeechOutput]);
 
+  const handleSelectLanguage = useCallback(async (nextLang: PreferredLanguage) => {
+    setLanguage(nextLang);
+    setShowLangMenu(false);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("tc_musafir_resp_lang", nextLang);
+    }
+    try {
+      await apiFetch("/musafir/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferred_language: nextLang }),
+      });
+    } catch {
+      // keep optimistic UI selection; never reset conversation
+    }
+  }, []);
+
   const sendTurn = useCallback(
     async (overrideText?: string, mode: "text" | "voice" = "text") => {
       const queryText = (overrideText ?? input).trim();
       if (!queryText) return;
 
-      const wasSpeaking = avatarState === "speaking";
+      const wasSpeaking = stageState === "speaking";
       stopSpeechOutput(wasSpeaking);
       setFriendlyNotice(null);
-      setLiveUserUtterance(queryText);
       if (!overrideText) setInput("");
-      setAvatarState("thinking");
+      setStageState("processing");
+      turnStartPerfRef.current = performance.now();
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(
@@ -572,58 +659,46 @@ export default function MusafirStudioPage() {
         if (res?.conversation_id && res.conversation_id !== selectedConvIdRef.current) {
           setSelectedConvId(res.conversation_id);
         }
-        if (res?.message?.detected_language || res?.message?.language) {
-          setDetectedStyleLabel(
-            LANG_BADGE_NAMES[res.message.detected_language || res.message.language] ||
-              res.message.language
-          );
+        if (res?.message?.error_notice) {
+          setFriendlyNotice(res.message.error_notice);
+          setStageState("connection unavailable");
         }
-        if (res?.message?.expression) {
-          setExpression(res.message.expression as AvatarExpression);
-        }
-        if (Array.isArray(res?.message?.intelligence_panel)) {
-          setIntelligenceCards(res.message.intelligence_panel);
-        }
-        if (res?.message?.explicit_switch && !res?.message?.temporary_language_override) {
-          const sw = res.message.explicit_switch;
-          const normalizedSw: ResponseLanguage =
-            sw === "gu" || sw === "gujlish" ? "gujlish" : sw === "hi" || sw === "hinglish" ? "hinglish" : "en";
-          setLanguage(normalizedSw);
-          if (typeof window !== "undefined") localStorage.setItem("tc_musafir_resp_lang", normalizedSw);
-        }
-        pendingApprovalEndStateRef.current = Boolean(res?.message?.pending_approval_id);
         await Promise.all([
           qc.invalidateQueries({ queryKey: ["musafir-convs", activeOrg?.id] }),
           qc.invalidateQueries({ queryKey: ["musafir-msgs", activeOrg?.id, res.conversation_id] }),
+          qc.invalidateQueries({ queryKey: ["musafir-workspace-pulse", activeOrg?.id] }),
         ]);
 
-        if (autoSpeakRef.current && res?.message?.content) {
+        if (autoSpeakRef.current && res?.message?.content && !res?.message?.error_notice) {
           const sentences: string[] = res.speech_sentences?.length
             ? res.speech_sentences
             : [res.message.content];
           await enqueueSpeech(
             sentences,
-            (res.message.tts_language as LangCode) ||
-              (res.message.language as LangCode) ||
-              languageRef.current
+            (res.message.language as PreferredLanguage) || languageRef.current
           );
-        } else {
-          setAvatarState("idle");
+        } else if (!res?.message?.error_notice) {
+          setStageState("ready");
         }
       } catch {
-        setAvatarState("error");
-        setFriendlyNotice("I'm having trouble connecting right now. Please try again in a moment.");
+        setStageState("connection unavailable");
+        setFriendlyNotice("I couldn't reach the TradeCheck assistant service right now. Please try again shortly.");
       }
     },
-    [activeOrg?.id, avatarState, contextTxId, enqueueSpeech, input, qc, stopSpeechOutput]
+    [activeOrg?.id, contextTxId, enqueueSpeech, input, qc, stageState, stopSpeechOutput]
   );
 
   const transcribeAndSendBlob = useCallback(
     async (audioBlob: Blob) => {
-      setAvatarState("thinking");
-      setMicVolume(0);
+      if (!audioBlob || audioBlob.size < 256) {
+        setStageState("ready");
+        setFriendlyNotice("No clear speech was detected. Try speaking again or type your message.");
+        return;
+      }
+      setStageState("processing");
+      turnStartPerfRef.current = performance.now();
+
       try {
-        // Fast path: stream audio directly over the active persistent WebSocket (saves HTTP /stt round-trip)
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           const buf = new Uint8Array(await audioBlob.arrayBuffer());
           let bin = "";
@@ -658,72 +733,73 @@ export default function MusafirStudioPage() {
             },
             body: form,
           });
-        let res = await doPost();
-        if (res.status === 401) {
+        let resp = await doPost();
+        if (resp.status === 401) {
           const refreshed = await refreshAccessToken();
-          if (refreshed) res = await doPost(refreshed);
+          if (refreshed) resp = await doPost(refreshed);
         }
-        if (!res.ok) {
-          setAvatarState("error");
-          setFriendlyNotice("I'm having trouble hearing clearly right now. Please try again or type below.");
+        if (!resp.ok) {
+          setStageState("connection unavailable");
+          setFriendlyNotice("Speech service couldn't respond right now. Please try again or type below.");
           return;
         }
-        const stt = await res.json();
+        const stt = await resp.json();
         if (stt?.transcribed && stt?.text) {
           await sendTurn(stt.text, "voice");
         } else {
-          setAvatarState("idle");
+          setStageState("ready");
           setFriendlyNotice(stt?.user_message || "I didn't catch that clearly. Could you say it again?");
         }
       } catch {
-        setAvatarState("error");
-        setFriendlyNotice("I'm having trouble connecting to transcribe your voice. You can type your message below.");
+        setStageState("connection unavailable");
+        setFriendlyNotice("I'm having trouble connecting for voice input right now. Please try typing below.");
       }
     },
-    [sendTurn, contextTxId]
+    [contextTxId, sendTurn]
   );
 
   const startMicRecording = useCallback(
     async (existingStream?: MediaStream) => {
-      setFriendlyNotice(null);
-      if (avatarState === "speaking") {
+      if (stageState === "speaking") {
         stopSpeechOutput(true);
       }
+      setFriendlyNotice(null);
+      setStageState("listening");
 
-      micSessionRef.current?.cancel();
-      const session = new MicRecorderSession();
-      micSessionRef.current = session;
-      setAvatarState("listening");
-
-      const ok = await session.start(
+      const sess = new MicRecorderSession();
+      micSessionRef.current = sess;
+      const ok = await sess.start(
         continuousModeRef.current,
         {
-          onVolume: (lvl) => setMicVolume(lvl),
+          onVolume: (lvl, bands) => {
+            setAudioEnergy(lvl);
+            if (bands && bands.length === 24) setAudioBands(bands);
+          },
           onComplete: (blob) => {
+            setAudioBands(new Array(24).fill(0));
+            setAudioEnergy(0);
             void transcribeAndSendBlob(blob);
           },
           onError: (friendlyMsg) => {
-            setMicVolume(0);
-            setAvatarState("error");
+            setAudioBands(new Array(24).fill(0));
+            setAudioEnergy(0);
+            setStageState("ready");
             setFriendlyNotice(friendlyMsg);
           },
         },
         existingStream
       );
-
-      if (!ok) {
-        micSessionRef.current = null;
-      }
+      if (!ok) micSessionRef.current = null;
     },
-    [avatarState, stopSpeechOutput, transcribeAndSendBlob]
+    [stageState, stopSpeechOutput, transcribeAndSendBlob]
   );
 
   startMicRecordingRef.current = (existingStream?: MediaStream) => {
     void startMicRecording(existingStream);
   };
 
-  const handleMicButton = () => {
-    if (avatarState === "listening") {
+  const handleMicToggle = () => {
+    if (stageState === "listening") {
       micSessionRef.current?.stopAndEmit();
       micSessionRef.current = null;
     } else {
@@ -731,23 +807,26 @@ export default function MusafirStudioPage() {
     }
   };
 
-  const handleEndSession = () => {
-    stopSpeechOutput(false);
-    micSessionRef.current?.cancel();
-    micSessionRef.current = null;
-    setContinuousMode(false);
-    setAvatarState("idle");
-    setFriendlyNotice("Session paused. Your conversation history stays saved.");
-  };
+  const handleReplayMessage = useCallback(
+    (msg: TurnMessage) => {
+      stopSpeechOutput(false);
+      const prevAuto = autoSpeakRef.current;
+      autoSpeakRef.current = true;
+      void enqueueSpeech(
+        [msg.content],
+        (msg.language as PreferredLanguage) || language
+      ).finally(() => {
+        autoSpeakRef.current = prevAuto;
+      });
+    },
+    [enqueueSpeech, language, stopSpeechOutput]
+  );
 
   const handleNewConversation = async () => {
     setFriendlyNotice(null);
     stopSpeechOutput(false);
     micSessionRef.current?.cancel();
-    setLiveUserUtterance("");
-    setIntelligenceCards([]);
-    setDetectedStyleLabel(null);
-    setExpression("attentive");
+    setStageState("ready");
     try {
       const conv = await apiFetch<any>("/musafir/conversations", {
         method: "POST",
@@ -758,9 +837,9 @@ export default function MusafirStudioPage() {
         }),
       });
       setSelectedConvId(conv.id);
-      setAvatarState("idle");
       await qc.invalidateQueries({ queryKey: ["musafir-convs", activeOrg?.id] });
     } catch {
+      setStageState("connection unavailable");
       setFriendlyNotice("Couldn't start a fresh conversation right now. Please try again.");
     }
   };
@@ -770,176 +849,149 @@ export default function MusafirStudioPage() {
     try {
       const res = await apiFetch<any>(`/approvals/${approvalId}/decide`, {
         method: "POST",
-        body: JSON.stringify({ decision, decision_note: "Confirmed via MUSAFIR AI Studio" }),
+        body: JSON.stringify({ decision, decision_note: "Confirmed via MUSAFIR AI" }),
       });
       setApprovalStatusMap((prev) => ({
         ...prev,
         [approvalId]: res.execution_result || (decision === "approve" ? "Approved." : "Cancelled."),
       }));
-      pendingApprovalEndStateRef.current = false;
-      setAvatarState("success");
-      setTimeout(() => setAvatarState((c) => (c === "success" ? "idle" : c)), 1800);
       await qc.invalidateQueries({ queryKey: ["ops-approvals", activeOrg?.id] });
     } catch {
       setFriendlyNotice("Couldn't complete that confirmation right now. Check Operations Approvals or try again.");
     }
   };
 
+  const activeLangOption =
+    LANGUAGE_OPTIONS.find((o) => o.code === language) || LANGUAGE_OPTIONS[0];
   const latestAssistant = [...messages].reverse().find((m) => m.role === "assistant");
-
-  const statusHeadline =
-    avatarState === "listening"
-      ? "Listening..."
-      : avatarState === "thinking"
-        ? "Thinking..."
-        : avatarState === "speaking"
-          ? "Musafir is speaking"
-          : avatarState === "success"
-            ? "Done"
-            : avatarState === "interrupted"
-              ? "Interrupted — listening..."
-              : avatarState === "error"
-                ? "Voice Notice"
-                : "Talk to MUSAFIR";
-
-  const avatarStatus = statusInfo?.avatar_status;
-  const activeResponseOpt =
-    RESPONSE_LANGUAGE_OPTIONS.find((o) => o.code === language) || RESPONSE_LANGUAGE_OPTIONS[0];
+  const verificationStatus =
+    latestAssistant?.verification_status ||
+    pulseData?.verification_state?.status ||
+    "not checked";
 
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-gradient-to-b from-[#F9F8F4] via-[#F4F2EC] to-[#EAE7DE] text-[#17211C]">
-      {/* Soft Warm Studio Ambient Illumination */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(132,204,22,0.12),rgba(17,61,46,0.06)_48%,transparent_76%)]"
-      />
-
-      {/* COMPACT FLOATING TOP BAR */}
-      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E5E2D9] bg-[#F9F8F4]/85 px-2.5 backdrop-blur-md sm:px-6">
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F5F7FA] text-[#172B3A]">
+      {/* TOP BAR: TradeCheck AI Logo + MUSAFIR AI + Status + Language + Settings + Return to Dashboard */}
+      <header className="relative z-30 flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-1.5 sm:px-5">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <Link
             href="/app"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#DDD8CC] bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-[#17211C] transition-colors hover:border-[#166534] hover:text-[#113D2E] sm:px-3"
+            aria-label="Return to Dashboard"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#172B3A] transition-colors hover:border-[#1769AA] hover:text-[#1769AA] sm:px-3"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Workspace</span>
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span className="hidden md:inline">Return to Dashboard</span>
           </Link>
 
-          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#113D2E] px-2.5 py-1 text-[11px] font-bold tracking-wide text-white sm:px-3 sm:text-xs">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#BEF264]" />
-            MUSAFIR AI
-          </span>
+          {/* TradeCheck AI SVG Mark + Brand */}
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <svg
+              aria-hidden="true"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              className="hidden shrink-0 sm:block"
+            >
+              <rect x="2" y="4" width="20" height="16" rx="3" stroke="#173B57" strokeWidth="1.8" />
+              <path
+                d="M7.5 12.2L10.6 15.2L16.5 9"
+                stroke="#1769AA"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="hidden whitespace-nowrap text-xs font-bold tracking-tight text-[#173B57] lg:inline">
+              TradeCheck AI
+            </span>
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-[#173B57] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">
+              MUSAFIR AI
+            </span>
+          </div>
 
           <span
-            className={`hidden items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex ${
-              wsConnected ? "bg-[#EEF7E6] text-[#113D2E]" : "bg-[#EFECE4] text-[#4B554E]"
+            className={`hidden items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium lg:inline-flex ${
+              stageState === "connection unavailable"
+                ? "border-[#D85D5D]/35 bg-red-50 text-[#D85D5D]"
+                : wsConnected
+                  ? "border-[#DFE6ED] bg-[#EAF3FA] text-[#173B57]"
+                  : "border-[#DFE6ED] bg-[#F5F7FA] text-[#667789]"
             }`}
           >
-            <Radio className={`h-3 w-3 ${wsConnected ? "text-[#65A30D]" : ""}`} />
-            {wsConnected ? "Live Voice Ready" : "Standard Sync"}
-          </span>
-
-          <span
-            title={
-              avatarStatus?.honest_status_message ||
-              "Phoneme-Synced Studio Mode active (15-viseme Audio Clock)."
-            }
-            className={`hidden items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium lg:inline-flex ${
-              avatarStatus?.live_webrtc_ready
-                ? "border-[#84CC16]/50 bg-[#EEF7E6] text-[#113D2E]"
-                : "border-[#DDD8CC] bg-white/80 text-[#4B554E]"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                avatarStatus?.live_webrtc_ready ? "bg-[#84CC16]" : "bg-[#65A30D]/70"
+            <Radio
+              className={`h-3 w-3 ${
+                stageState === "connection unavailable"
+                  ? "text-[#D85D5D]"
+                  : wsConnected
+                    ? "text-[#1769AA]"
+                    : "text-[#667789]"
               }`}
             />
-            {avatarStatus?.live_webrtc_ready ? "Live WebRTC Video" : "Phoneme-Synced Studio"}
+            {stageState === "connection unavailable"
+              ? "Connection Unavailable"
+              : wsConnected
+                ? "Live Connected"
+                : "HTTP Sync"}
           </span>
-
-          {activeOrg && (
-            <div className="hidden items-center gap-1.5 rounded-full border border-[#DDD8CC] bg-white/95 px-2.5 py-1 text-xs font-medium text-[#17211C] md:flex">
-              <Building2 className="h-3.5 w-3.5 text-[#166534]" />
-              <select
-                aria-label="Organisation"
-                value={activeOrg.id}
-                onChange={(e) => {
-                  switchOrganisation(e.target.value);
-                  qc.invalidateQueries();
-                }}
-                className="max-w-[165px] truncate bg-transparent text-xs font-semibold text-[#113D2E] focus:outline-none"
-              >
-                {organisations.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
 
-        <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {/* Right Header Controls */}
+        <div className="relative flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* Language Selector */}
           <button
             type="button"
-            onClick={() => setShowLangSettings((v) => !v)}
-            aria-expanded={showLangSettings}
-            aria-label="Response Language"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#DDD8CC] bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-[#113D2E] shadow-sm transition-colors hover:border-[#166534] sm:px-3"
+            onClick={() => {
+              setShowLangMenu((v) => !v);
+              setShowSettingsMenu(false);
+            }}
+            aria-expanded={showLangMenu}
+            aria-label="Language Selector"
+            className="inline-flex min-h-[44px] max-w-[130px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA] sm:max-w-none sm:px-3"
           >
-            <Languages className="h-3.5 w-3.5 text-[#166534]" />
-            <span className="hidden text-[10px] font-bold uppercase tracking-wider text-[#5C665E] md:inline">
-              Response Language:
-            </span>
-            <span>{activeResponseOpt.shortLabel}</span>
+            <Languages className="h-4 w-4 shrink-0 text-[#1769AA]" />
+            <span className="truncate">{activeLangOption.label}</span>
           </button>
 
-          {showLangSettings && (
-            <div className="fixed right-2 top-16 z-50 w-[min(92vw,330px)] rounded-2xl border border-[#DDD8CC] bg-white p-4 shadow-2xl sm:absolute sm:right-0 sm:top-11">
-              <div className="flex items-center justify-between border-b border-[#EFECE4] pb-2">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-[#113D2E]">
-                    RESPONSE LANGUAGE
-                  </div>
-                  <div className="text-[11px] text-[#5C665E]">
-                    Speak or type in EN, हिंदी or ગુજરાતી — switches reply without resetting chat
-                  </div>
+          {showLangMenu && (
+            <div className="fixed right-2 top-16 z-50 w-[min(92vw,320px)] rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] p-3.5 shadow-xl sm:absolute sm:right-28 sm:top-12">
+              <div className="flex items-center justify-between border-b border-[#DFE6ED] pb-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#173B57]">
+                  Language Preference
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowLangSettings(false)}
-                  aria-label="Close language settings"
-                  className="rounded-lg p-1 text-slate-400 hover:bg-[#F4F2EC] hover:text-[#113D2E]"
+                  onClick={() => setShowLangMenu(false)}
+                  aria-label="Close language selector"
+                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded text-[#667789] hover:bg-[#F5F7FA]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-
-              <div className="mt-3 space-y-1.5">
-                {RESPONSE_LANGUAGE_OPTIONS.map((opt) => (
+              <div className="mt-2.5 space-y-1.5">
+                {LANGUAGE_OPTIONS.map((opt) => (
                   <button
                     key={opt.code}
                     type="button"
-                    onClick={() => void handleSelectResponseLanguage(opt.code)}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                    onClick={() => void handleSelectLanguage(opt.code)}
+                    className={`flex min-h-[44px] w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors ${
                       language === opt.code
-                        ? "border-[#113D2E] bg-[#113D2E] text-white"
-                        : "border-[#E5E2D9] bg-[#F9F8F4] text-[#17211C] hover:border-[#166534]"
+                        ? "border-[#1769AA] bg-[#1769AA] text-white"
+                        : "border-[#DFE6ED] bg-[#F5F7FA] text-[#172B3A] hover:border-[#1769AA]"
                     }`}
                   >
                     <div>
                       <div className="text-xs font-semibold">{opt.label}</div>
                       <div
                         className={`text-[10px] ${
-                          language === opt.code ? "text-[#D9F99D]" : "text-[#5C665E]"
+                          language === opt.code ? "text-[#EAF3FA]" : "text-[#667789]"
                         }`}
                       >
                         {opt.hint}
                       </div>
                     </div>
                     {language === opt.code && (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#BEF264]" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-white" />
                     )}
                   </button>
                 ))}
@@ -947,242 +999,432 @@ export default function MusafirStudioPage() {
             </div>
           )}
 
+          {/* Settings Popover */}
           <button
             type="button"
-            onClick={() => setShowDrawer((v) => !v)}
-            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-              showDrawer
-                ? "border-[#166534] bg-[#EEF7E6] text-[#113D2E]"
-                : "border-[#DDD8CC] bg-white/95 text-[#17211C] hover:bg-white"
+            onClick={() => {
+              setShowSettingsMenu((v) => !v);
+              setShowLangMenu(false);
+            }}
+            aria-expanded={showSettingsMenu}
+            aria-label="Musafir Settings"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA]"
+          >
+            <Settings className="h-4 w-4 text-[#1769AA]" />
+            <span className="hidden lg:inline">Settings</span>
+          </button>
+
+          {showSettingsMenu && (
+            <div className="fixed right-2 top-16 z-50 w-[min(92vw,340px)] rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] p-4 shadow-xl sm:absolute sm:right-12 sm:top-12">
+              <div className="flex items-center justify-between border-b border-[#DFE6ED] pb-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#173B57]">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#1769AA]" />
+                  Consultation Settings
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsMenu(false)}
+                  aria-label="Close settings"
+                  className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded text-[#667789] hover:bg-[#F5F7FA]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="mt-3 space-y-3 text-xs">
+                {activeOrg && (
+                  <div>
+                    <label className="mb-1 flex items-center gap-1 font-semibold text-[#172B3A]">
+                      <Building2 className="h-3.5 w-3.5 text-[#1769AA]" />
+                      Active Organisation
+                    </label>
+                    <select
+                      aria-label="Organisation"
+                      value={activeOrg.id}
+                      onChange={(e) => {
+                        switchOrganisation(e.target.value);
+                        qc.invalidateQueries();
+                      }}
+                      className="w-full rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-2 text-xs text-[#172B3A]"
+                    >
+                      {organisations.map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block font-semibold text-[#172B3A]">
+                    Focus Transaction
+                  </label>
+                  <select
+                    aria-label="Focus Transaction"
+                    value={contextTxId}
+                    onChange={(e) => setContextTxId(e.target.value)}
+                    className="w-full rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-2 text-xs text-[#172B3A]"
+                  >
+                    <option value="">All Organisation Workspace Records</option>
+                    {transactions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.reference_code} — {t.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label className="flex min-h-[40px] cursor-pointer items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-3 py-2">
+                  <span className="font-medium text-[#172B3A]">Auto-Speak Replies</span>
+                  <input
+                    type="checkbox"
+                    checked={autoSpeak}
+                    onChange={(e) => {
+                      setAutoSpeak(e.target.checked);
+                      if (!e.target.checked) stopSpeechOutput(false);
+                    }}
+                  />
+                </label>
+
+                <label className="flex min-h-[40px] cursor-pointer items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-3 py-2">
+                  <span className="font-medium text-[#172B3A]">Hands-Free Voice Barge-In</span>
+                  <input
+                    type="checkbox"
+                    checked={continuousMode}
+                    onChange={(e) => setContinuousMode(e.target.checked)}
+                  />
+                </label>
+
+                <div className="rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] p-2.5 text-[11px] text-[#667789]">
+                  <div>LLM: {statusInfo?.llm_provider || "deterministic_workspace_engine"}</div>
+                  <div>Voice: {statusInfo?.tts_provider || "edge_indian_neural"}</div>
+                  <div>STT: {statusInfo?.stt_provider || "local_faster_whisper"}</div>
+                  {lastTtfaMs !== null && <div>Measured TTFA: {lastTtfaMs} ms</div>}
+                  {lastInterruptMs !== null && <div>Measured Interrupt Stop: {lastInterruptMs} ms</div>}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Toggle Secondary Intelligence Panel */}
+          <button
+            type="button"
+            onClick={() => setShowIntelPanel((v) => !v)}
+            aria-expanded={showIntelPanel}
+            aria-label="Toggle Intelligence Panel"
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              showIntelPanel
+                ? "border-[#1769AA] bg-[#EAF3FA] text-[#173B57]"
+                : "border-[#DFE6ED] bg-[#FFFFFF] text-[#172B3A] hover:border-[#1769AA]"
             }`}
           >
-            <MessageSquare className="h-3.5 w-3.5 text-[#166534]" />
-            <span className="hidden sm:inline">History</span>
-            {messages.length > 0 && (
-              <span className="rounded-full bg-[#EFECE4] px-1.5 text-[10px] font-bold text-[#113D2E]">
-                {messages.length}
-              </span>
+            {showIntelPanel ? (
+              <PanelRightClose className="h-4 w-4 text-[#1769AA]" />
+            ) : (
+              <PanelRightOpen className="h-4 w-4 text-[#1769AA]" />
             )}
+            <span className="hidden sm:inline">Intelligence</span>
           </button>
         </div>
       </header>
 
-      {/* FULL-VIEWPORT HERO STAGE: AVATAR DOMINATES ~72–76% OF VIEWPORT HEIGHT */}
-      <main className="relative z-10 flex w-full flex-1 flex-col items-center justify-end overflow-hidden">
-        {/* Dominant Digital Human Portrait Centered in Viewport */}
-        <div className="pointer-events-none absolute inset-x-0 top-1 bottom-[132px] flex items-end justify-center sm:bottom-[142px]">
-          <div
-            aria-hidden="true"
-            style={{
-              transform:
-                avatarState === "listening"
-                  ? `scale(${1 + micVolume * 0.12})`
-                  : avatarState === "speaking"
-                    ? "scale(1.04)"
-                    : "scale(1)",
-            }}
-            className={`absolute bottom-4 h-[52dvh] w-[52dvh] max-h-[620px] max-w-[620px] rounded-full transition-transform duration-150 ${
-              avatarState === "listening"
-                ? "bg-[#84CC16]/20 ring-2 ring-[#84CC16]/60"
-                : avatarState === "speaking"
-                  ? "bg-[#166534]/12 ring-2 ring-[#166534]/40"
-                  : avatarState === "thinking"
-                    ? "bg-amber-300/15 ring-2 ring-amber-400/35"
-                    : "bg-[#113D2E]/5"
-            }`}
-          />
+      {/* BODY: Main Central Consultation Stage + Secondary Collapsible Intelligence Panel */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden p-3 sm:p-5">
+          {/* Central Avatar / Voice Assistant Stage */}
+          <div className="shrink-0">
+            <VoiceAssistantStage
+              stageState={stageState}
+              adapter={adapterRef.current}
+              videoReady={videoReady}
+              videoRef={videoRef}
+              audioBands={audioBands}
+              audioEnergy={audioEnergy}
+              avatarDisclosure={avatarDisclosure}
+              retryCountdownSec={retryCountdownSec}
+              onRetryAvatar={() => void connectAvatarSession()}
+              verificationStatus={verificationStatus}
+            />
+          </div>
 
-          <MusafirAvatarCanvas
-            state={avatarState}
-            expression={expression}
-            getViseme={getViseme}
-            className="relative h-[60dvh] w-[42dvh] min-h-[300px] min-w-[210px] max-h-[840px] max-w-[590px] sm:h-[70dvh] sm:w-[49dvh] lg:h-[76dvh] lg:w-[54dvh]"
-          />
-        </div>
-
-        {/* LIVE TRADECHECK INTELLIGENCE PANEL (SURFACES REAL SHIPMENT / INVOICE / DOC DATA WHILE SPEAKING) */}
-        {intelligenceCards.length > 0 && (
-          <aside
-            aria-label="Live TradeCheck Intelligence Panel"
-            className="pointer-events-auto absolute inset-x-3 top-2 z-20 mx-auto max-w-md space-y-1.5 rounded-2xl border border-white/85 bg-white/92 p-2.5 shadow-lg backdrop-blur-xl md:inset-x-auto md:right-5 md:top-4 md:mx-0 md:w-72 md:space-y-2 md:p-3 lg:w-80"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A1A3A]">
-                Live TradeCheck Pulse
-              </span>
+          {/* Live Notice Strip */}
+          {friendlyNotice && (
+            <div
+              role="status"
+              className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#D99A32]/40 bg-amber-50 px-3.5 py-2 text-xs text-[#172B3A]"
+            >
+              <span>{friendlyNotice}</span>
               <button
                 type="button"
-                onClick={() => setIntelligenceCards([])}
-                aria-label="Hide intelligence panel"
-                className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                onClick={() => setFriendlyNotice(null)}
+                aria-label="Dismiss notice"
+                className="p-1 text-[#667789] hover:text-[#172B3A]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="max-h-[118px] space-y-1.5 overflow-y-auto md:max-h-[42dvh] md:space-y-2">
-              {intelligenceCards.map((card, cIdx) => {
-                const badgeCls =
-                  card.tone === "critical"
-                    ? "border-red-200 bg-red-50/70"
-                    : card.tone === "warn"
-                      ? "border-amber-200 bg-amber-50/70"
-                      : card.tone === "ok"
-                        ? "border-emerald-200 bg-emerald-50/60"
-                        : "border-slate-200 bg-[#F8F7F4]";
-                return (
-                  <Link
-                    key={`${card.kind}-${cIdx}`}
-                    href={card.href}
-                    className={`block rounded-xl border p-2 transition-colors hover:border-[#14B8A6] md:p-2.5 ${badgeCls}`}
-                  >
-                    <div className="text-xs font-bold text-[#0A1A3A]">{card.title}</div>
-                    <div className="mt-1 grid grid-cols-1 gap-0.5 md:mt-1.5 md:gap-1">
-                      {card.metrics.map((m, mIdx) => (
-                        <div key={mIdx} className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="shrink-0 text-slate-500">{m.label}</span>
-                          <span className="min-w-0 truncate font-mono font-semibold text-[#0A1A3A]">{m.value}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </aside>
-        )}
+          )}
 
-        {/* FLOATING LIVE CAPTION + CONFIRMATION STRIP ABOVE DOCK (DOES NOT COVER FACE) */}
-        <div className="relative z-20 mb-2.5 flex w-full max-w-2xl flex-col items-center px-3 sm:px-4">
-          <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-[#DDD8CC] bg-white/90 px-3 py-0.5 text-xs font-bold tracking-wide text-[#113D2E] shadow-sm backdrop-blur-md">
-            {avatarState === "thinking" && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#166534]" />}
-            <span>{statusHeadline}</span>
-            {detectedStyleLabel && (
-              <span className="rounded-full bg-[#EEF7E6] px-2 py-0.5 text-[10px] font-semibold text-[#113D2E]">
-                Heard: {detectedStyleLabel}
-              </span>
+          {/* Concise Live Transcript & Structured Response Feed */}
+          <div
+            aria-live="polite"
+            aria-label="Conversation Transcript"
+            className="mt-3 flex min-h-[100px] flex-1 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-[#DFE6ED] bg-[#FFFFFF] p-3.5 sm:p-4"
+          >
+            {messages.length === 0 ? (
+              <div className="my-auto flex flex-col items-center py-2 text-center">
+                <p className="text-sm font-semibold text-[#173B57]">
+                  Ask Musafir about documents, discrepancies, customs, or shipments
+                </p>
+                <p className="mt-1 max-w-lg text-xs text-[#667789]">
+                  Speak or type in English, Hindi, Hinglish, Gujarati, or Gujlish. Every verification
+                  check reflects real uploaded workspace documents.
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                const isUser = msg.role === "user";
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+                  >
+                    <div
+                      className={`max-w-[92%] rounded-2xl px-4 py-3 text-xs sm:max-w-[82%] sm:text-sm ${
+                        isUser
+                          ? "bg-[#173B57] text-white"
+                          : "border border-[#DFE6ED] bg-[#F5F7FA] text-[#172B3A]"
+                      }`}
+                    >
+                      <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+
+                      {/* Structured Turn Cards (Document Checklist / Discrepancies / Shipments) */}
+                      {!isUser &&
+                        Array.isArray(msg.intelligence_panel) &&
+                        msg.intelligence_panel.length > 0 && (
+                          <div className="mt-3 space-y-2">
+                            {msg.intelligence_panel.map((card, cIdx) => (
+                              <div
+                                key={`${card.kind}-${cIdx}`}
+                                className="rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] p-3 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-[#173B57]">{card.title}</span>
+                                  {card.is_demo && (
+                                    <span className="rounded bg-[#EAF3FA] px-1.5 py-0.5 text-[10px] font-bold text-[#1769AA]">
+                                      DEMO
+                                    </span>
+                                  )}
+                                </div>
+
+                                {Array.isArray(card.checklist) && card.checklist.length > 0 && (
+                                  <div className="mt-2 space-y-1.5">
+                                    {card.checklist.map((row) => (
+                                      <div
+                                        key={row.document_type}
+                                        className="flex items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-1.5 text-[11px]"
+                                      >
+                                        <span className="font-semibold text-[#172B3A]">
+                                          {row.document_type}
+                                        </span>
+                                        <span className="text-[#667789]">
+                                          {row.status} · {row.verification}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    {card.cta_href && (
+                                      <Link
+                                        href={card.cta_href}
+                                        className="mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1769AA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#173B57]"
+                                      >
+                                        <Upload className="h-3.5 w-3.5" />
+                                        <span>{card.cta_label || "Upload Documents"}</span>
+                                      </Link>
+                                    )}
+                                  </div>
+                                )}
+
+                                {card.metrics && !card.checklist && (
+                                  <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                                    {card.metrics.map((m, mIdx) => (
+                                      <div key={mIdx} className="text-[11px]">
+                                        <span className="text-[#667789]">{m.label}: </span>
+                                        <span className="font-mono font-semibold text-[#172B3A]">
+                                          {m.value}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                      {/* Inline Approval Action */}
+                      {!isUser && msg.pending_approval_id && (
+                        <div className="mt-2.5 rounded-xl border border-[#D99A32]/50 bg-amber-50 p-2.5 text-xs">
+                          <div className="font-bold text-[#172B3A]">
+                            Confirm Before Sending Externally
+                          </div>
+                          {approvalStatusMap[msg.pending_approval_id] ? (
+                            <div className="mt-1 font-semibold text-[#21865B]">
+                              {approvalStatusMap[msg.pending_approval_id]}
+                            </div>
+                          ) : (
+                            <div className="mt-1.5 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleDecideInlineApproval(msg.pending_approval_id!, "approve")
+                                }
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#21865B] px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Confirm &amp; Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleDecideInlineApproval(msg.pending_approval_id!, "reject")
+                                }
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#D85D5D]/40 bg-white px-3 py-1 text-xs font-semibold text-[#D85D5D] hover:bg-red-50"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Cancel
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Footer Metadata: Replay + Verification State + Sources + Uncertainty Note */}
+                      {!isUser && (
+                        <div className="mt-2.5 space-y-1 border-t border-[#DFE6ED] pt-2 text-[11px] text-[#667789]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleReplayMessage(msg)}
+                              className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 py-0.5 font-semibold text-[#172B3A] hover:border-[#1769AA] hover:text-[#1769AA]"
+                            >
+                              <Volume2 className="h-3 w-3" />
+                              Replay
+                            </button>
+                            {msg.verification_status && (
+                              <span className="rounded bg-[#EAF3FA] px-2 py-0.5 font-semibold text-[#173B57]">
+                                Status: {msg.verification_status}
+                              </span>
+                            )}
+                            {msg.citations?.map((c, idx) => (
+                              <span
+                                key={idx}
+                                className="rounded border border-[#DFE6ED] bg-[#FFFFFF] px-2 py-0.5"
+                              >
+                                Source: {typeof c === "string" ? c : c.source}
+                              </span>
+                            ))}
+                          </div>
+                          {msg.uncertainty_note && (
+                            <p className="text-[10px] italic text-[#667789]">
+                              Note: {msg.uncertainty_note}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
             )}
+            <div ref={transcriptEndRef} />
           </div>
 
-          {(liveUserUtterance || latestAssistant || friendlyNotice) && (
-            <div className="max-h-28 w-full overflow-y-auto rounded-2xl border border-[#E5E2D9] bg-white/90 px-4 py-2.5 text-center text-xs shadow-sm backdrop-blur-md sm:text-sm">
-              {liveUserUtterance && (
-                <div className="mb-0.5 text-[11px] font-medium text-[#166534]">
-                  You: &ldquo;{liveUserUtterance}&rdquo;
-                </div>
-              )}
-              {latestAssistant && (
-                <p className="leading-snug text-[#1E293B]">{latestAssistant.content}</p>
-              )}
-              {friendlyNotice && (
-                <p className="mt-1 text-[11px] font-medium text-amber-800">{friendlyNotice}</p>
-              )}
-
-              {latestAssistant?.pending_approval_id && (
-                <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50/95 p-2.5 text-left text-xs text-amber-950">
-                  <div className="font-bold">Confirm Before Sending Externally</div>
-                  {approvalStatusMap[latestAssistant.pending_approval_id] ? (
-                    <div className="mt-1 font-semibold text-emerald-800">
-                      {approvalStatusMap[latestAssistant.pending_approval_id]}
-                    </div>
-                  ) : (
-                    <div className="mt-1.5 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "approve")}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#14B8A6] px-3 py-1 font-semibold text-white hover:bg-teal-600"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Confirm &amp; Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDecideInlineApproval(latestAssistant.pending_approval_id, "reject")}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1 font-semibold text-red-700 hover:bg-red-50"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* FLOATING BOTTOM INTERACTION DOCK (PROMINENT MIC ORB + TEXT + CONTROLS) */}
-        <section className="relative z-30 mx-auto mb-3 w-[calc(100%-1rem)] max-w-4xl rounded-3xl border border-[#E5E2D9] bg-white/92 px-3.5 py-3 shadow-xl backdrop-blur-xl sm:mb-5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            {/* Prominent Circular Primary Microphone Orb */}
-            <button
-              type="button"
-              onClick={handleMicButton}
-              aria-label={avatarState === "listening" ? "Send Speech" : "Speak to MUSAFIR"}
-              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full shadow-md transition-all sm:h-14 sm:w-14 ${
-                avatarState === "listening"
-                  ? "bg-[#166534] text-[#BEF264] ring-4 ring-[#84CC16]/45"
-                  : "bg-[#113D2E] text-white hover:scale-105 hover:bg-[#166534]"
-              }`}
-            >
-              {avatarState === "listening" ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-            </button>
-
-            {avatarState === "listening" && (
-              <div className="flex h-6 items-center gap-1" aria-label="Live microphone input level">
-                {[0.3, 0.65, 1.0, 0.65, 0.3].map((scale, i) => (
-                  <span
-                    key={i}
-                    style={{ height: `${Math.max(6, Math.round(6 + micVolume * 18 * scale))}px` }}
-                    className="w-1 rounded-full bg-[#84CC16] transition-all duration-75"
-                  />
-                ))}
-              </div>
-            )}
-
-            {avatarState === "speaking" && (
+          {/* BOTTOM CONTROLS BAR (All Touch Targets >= 44px) */}
+          <div className="mt-3 shrink-0 rounded-2xl border border-[#DFE6ED] bg-[#FFFFFF] p-2.5 shadow-sm sm:p-3">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => stopSpeechOutput(true)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+                onClick={handleMicToggle}
+                aria-label={stageState === "listening" ? "Stop Recording" : "Start Speaking"}
+                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white transition-colors ${
+                  stageState === "listening"
+                    ? "bg-[#39A9C9] ring-4 ring-[#EAF3FA]"
+                    : "bg-[#1769AA] hover:bg-[#173B57]"
+                }`}
               >
-                <Square className="h-3 w-3" />
-                Interrupt
+                {stageState === "listening" ? (
+                  <>
+                    <MicOff className="h-4 w-4" />
+                    <span className="hidden sm:inline">Stop</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="h-4 w-4" />
+                    <span className="hidden sm:inline">Speak</span>
+                  </>
+                )}
               </button>
-            )}
 
-            {/* Text Input Pill */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void sendTurn(undefined, "text");
-              }}
-              className="flex min-w-[200px] flex-1 items-center gap-2"
-            >
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={
-                  language === "hinglish"
-                    ? "English, हिंदी या ગુજરાતી में बोलें — उत्तर Hinglish में मिलेगा..."
-                    : language === "gujlish"
-                      ? "English, हिंदी કે ગુજરાતીમાં પૂછો — જવાબ Gujlish માં મળશે..."
-                      : "Ask in English, हिंदी, or ગુજરાતી — MUSAFIR replies in English..."
-                }
-                className="w-full rounded-full border border-[#DDD8CC] bg-[#F9F8F4] px-4 py-2.5 text-sm text-[#17211C] focus:border-[#166534] focus:bg-white focus:outline-none"
-              />
+              {(stageState === "speaking" || stageState === "processing") && (
+                <button
+                  type="button"
+                  onClick={() => stopSpeechOutput(true)}
+                  aria-label="Interrupt Musafir"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D85D5D]/40 bg-red-50 px-3 text-xs font-semibold text-[#D85D5D] hover:bg-red-100"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  <span>Interrupt</span>
+                </button>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendTurn(undefined, "text");
+                }}
+                className="flex min-w-[180px] flex-1 items-center gap-2"
+              >
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  aria-label="Ask Musafir a trade question"
+                  placeholder={
+                    language === "hinglish"
+                      ? "Hinglish mein poochhiye (shipment, invoice, customs)..."
+                      : language === "gujlish"
+                        ? "Gujlish ma puchho (shipment, GST, documents)..."
+                        : "Ask Musafir in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish..."
+                  }
+                  className="min-h-[44px] w-full rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] px-3.5 text-sm text-[#172B3A] focus:border-[#1769AA] focus:bg-[#FFFFFF] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={stageState === "processing" || !input.trim()}
+                  aria-label="Send message"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1769AA] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#173B57] disabled:opacity-45"
+                >
+                  {stageState === "processing" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  <span className="hidden sm:inline">Send</span>
+                </button>
+              </form>
+
               <button
-                type="submit"
-                disabled={avatarState === "thinking" || !input.trim()}
-                aria-label="Send message"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#113D2E] text-white transition-colors hover:bg-[#166534] disabled:opacity-45 sm:w-auto sm:gap-1.5 sm:px-4"
+                type="button"
+                onClick={() => latestAssistant && handleReplayMessage(latestAssistant)}
+                disabled={!latestAssistant}
+                aria-label="Replay Last Response"
+                title="Replay Last Response"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA] disabled:opacity-40"
               >
-                <Send className="h-3.5 w-3.5" />
-                <span className="hidden text-xs font-semibold sm:inline">Send</span>
+                <RotateCcw className="h-4 w-4 text-[#1769AA]" />
+                <span className="hidden md:inline">Replay</span>
               </button>
-            </form>
 
-            {/* Voice On/Off, Hands-Free, End Session & Reset */}
-            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1190,195 +1432,52 @@ export default function MusafirStudioPage() {
                   setAutoSpeak(next);
                   if (!next) stopSpeechOutput(false);
                 }}
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold transition-colors ${
+                aria-label={autoSpeak ? "Mute Voice" : "Unmute Voice"}
+                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border px-2.5 text-xs font-semibold ${
                   autoSpeak
-                    ? "border-[#84CC16]/60 bg-[#EEF7E6] text-[#113D2E]"
-                    : "border-[#DDD8CC] bg-white text-[#5C665E]"
+                    ? "border-[#1769AA]/35 bg-[#EAF3FA] text-[#173B57]"
+                    : "border-[#DFE6ED] bg-[#FFFFFF] text-[#667789]"
                 }`}
               >
-                {autoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-                <span className="hidden md:inline">{autoSpeak ? "Voice On" : "Muted"}</span>
-              </button>
-
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#DDD8CC] bg-white px-3 py-2 text-xs font-medium text-[#17211C]">
-                <input
-                  type="checkbox"
-                  checked={continuousMode}
-                  onChange={(e) => setContinuousMode(e.target.checked)}
-                  className="rounded border-[#DDD8CC]"
-                />
-                <span className="hidden sm:inline">Hands-Free</span>
-              </label>
-
-              <button
-                type="button"
-                onClick={handleEndSession}
-                title="End live voice session"
-                className="inline-flex items-center gap-1 rounded-full border border-[#DDD8CC] bg-white px-2.5 py-2 text-xs font-semibold text-[#17211C] transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700"
-              >
-                <PhoneOff className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">End Session</span>
+                {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               </button>
 
               <button
                 type="button"
-                onClick={handleNewConversation}
-                title="Start fresh conversation"
-                className="inline-flex items-center gap-1 rounded-full border border-[#DDD8CC] bg-white p-2 text-xs font-medium text-[#17211C] hover:bg-[#F9F8F4] sm:px-2.5"
+                onClick={() => void handleNewConversation()}
+                aria-label="New Conversation"
+                title="Start New Conversation"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#172B3A] hover:border-[#1769AA]"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4 text-[#1769AA]" />
+                <span className="hidden xl:inline">New Chat</span>
               </button>
             </div>
-          </div>
 
-          {/* Sleek One-Line Functional TradeCheck Quick Prompts */}
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-            {QUICK_PROMPTS[language].map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => void sendTurn(prompt, "text")}
-                className="rounded-full border border-[#E5E2D9] bg-[#F2EFE9] px-2.5 py-0.5 text-[11px] font-medium text-[#17211C] transition-colors hover:border-[#166534] hover:bg-white hover:text-[#113D2E]"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-        </section>
-      </main>
-
-      {/* EXPANDABLE CONVERSATION & CONTEXT DRAWER (COLLAPSED BY DEFAULT) */}
-      {showDrawer && (
-        <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[78vh] flex-col rounded-t-3xl border-t border-[#E5E2D9] bg-white shadow-2xl md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[400px] md:rounded-none md:border-l md:border-t-0">
-          <div className="flex items-center justify-between border-b border-[#EFECE4] px-5 py-4">
-            <div className="text-sm font-bold text-[#113D2E]">Conversation &amp; Trade Context</div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleNewConversation}
-                className="inline-flex items-center gap-1 rounded-full bg-[#113D2E] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#166534]"
-              >
-                <Plus className="h-3 w-3" />
-                New
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowDrawer(false)}
-                aria-label="Close drawer"
-                className="rounded-full p-1.5 text-[#5C665E] hover:bg-[#F4F2EC]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-b border-[#EFECE4] px-5 py-3">
-            <select
-              value={contextTxId}
-              onChange={(e) => setContextTxId(e.target.value)}
-              className="w-full rounded-lg border border-[#DDD8CC] px-3 py-2 text-xs text-[#17211C]"
-            >
-              <option value="">All Organisation Workspace Records</option>
-              {transactions.map((t) => (
-                <option key={t.id} value={t.id}>
-                  Focus: {t.reference_code} — {t.title}
-                </option>
+            {/* Contextual Quick Prompts */}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {QUICK_PROMPTS[language].map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => void sendTurn(p, "text")}
+                  className="rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-1 text-[11px] font-medium text-[#172B3A] hover:border-[#1769AA] hover:bg-[#EAF3FA]"
+                >
+                  {p}
+                </button>
               ))}
-            </select>
-
-            <div className="space-y-1.5 rounded-xl bg-[#F9F8F4] p-2.5 text-[11px] text-[#4B554E]">
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                <div className="min-w-0">
-                  Voice:{" "}
-                  <span className="break-all font-mono font-semibold text-[#113D2E]">
-                    {statusInfo?.tts_provider || "edge_indian_neural"}
-                  </span>
-                </div>
-                <div className="min-w-0">
-                  STT:{" "}
-                  <span className="break-all font-mono font-semibold text-[#113D2E]">
-                    {statusInfo?.stt_provider || "local_faster_whisper"}
-                  </span>
-                </div>
-              </div>
-              <div className="border-t border-[#E5E2D9] pt-1 text-[10px] text-[#5C665E]">
-                Avatar Engine:{" "}
-                <span className="font-mono font-semibold text-[#113D2E]">
-                  {avatarStatus?.active_mode || "local_phoneme_studio"}
-                </span>
-              </div>
             </div>
-
-            {conversations.length > 0 && (
-              <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
-                {conversations.slice(0, 6).map((conv) => (
-                  <button
-                    key={conv.id}
-                    type="button"
-                    onClick={() => setSelectedConvId(conv.id)}
-                    className={`max-w-[165px] truncate rounded-full border px-2.5 py-1 text-[11px] ${
-                      selectedConvId === conv.id
-                        ? "border-[#166534] bg-[#EEF7E6] font-semibold text-[#113D2E]"
-                        : "border-[#DDD8CC] text-[#4B554E] hover:bg-[#F9F8F4]"
-                    }`}
-                  >
-                    {conv.title}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
+        </main>
 
-          <div className="flex-1 space-y-3 overflow-y-auto p-5">
-            {messages.map((msg) => {
-              const isUser = msg.role === "user";
-              return (
-                <div key={msg.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-                  <div
-                    className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs ${
-                      isUser
-                        ? "bg-[#113D2E] text-white"
-                        : "border border-[#E5E2D9] bg-[#F9F8F4] text-[#17211C]"
-                    }`}
-                  >
-                    <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
-                    {!isUser && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-1.5 text-[10px] text-slate-500">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            stopSpeechOutput(false);
-                            const prevAuto = autoSpeakRef.current;
-                            autoSpeakRef.current = true;
-                            void enqueueSpeech([msg.content], (msg.language as LangCode) || language).finally(() => {
-                              autoSpeakRef.current = prevAuto;
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:text-[#14B8A6]"
-                        >
-                          <Volume2 className="h-3 w-3" />
-                          Speak
-                        </button>
-                        {msg.tool_calls_log?.map((tc: any, idx: number) => (
-                          <span key={idx} className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-teal-800">
-                            Tool: {tc.tool}
-                          </span>
-                        ))}
-                        {msg.citations?.map((cit: any, idx: number) => (
-                          <span key={idx} className="rounded bg-white px-1.5 py-0.5 text-slate-600 ring-1 ring-slate-200">
-                            Ref: {typeof cit === "string" ? cit : `${cit.source}${cit.detail ? ` — ${cit.detail}` : ""}`}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <div ref={chatEndRef} />
-          </div>
-        </aside>
-      )}
+        {/* Secondary Collapsible Intelligence Panel (Desktop Sidebar / Mobile Bottom Sheet) */}
+        <IntelligenceDrawerPanel
+          pulse={pulseData}
+          isLoading={pulseLoading}
+          isOpen={showIntelPanel}
+          onCloseMobile={() => setShowIntelPanel(false)}
+        />
+      </div>
     </div>
   );
 }

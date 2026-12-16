@@ -188,8 +188,10 @@ def sanitize_for_speech(text: str, language: LangCode = "en") -> str:
 
     s = re.sub(r"https?://\S+", "", s)
     s = re.sub(r"/app/[a-z0-9_/-]+", "", s)
-    s = re.sub(r"[`*_#>~]", "", s)
+    s = re.sub(r"\[DEMO\]", "demo", s, flags=re.IGNORECASE)
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = re.sub(r"[`*_#>~]", "", s)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 percent", s)
     s = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "", s, flags=re.IGNORECASE)
 
     s = re.sub(r"₹\s*([0-9,]+(?:\.[0-9]+)?)", r"INR \1", s)
@@ -337,8 +339,8 @@ def get_voice_status() -> Dict[str, Any]:
 
     return {
         "assistant": "MUSAFIR AI",
-        "avatar_asset": "/assets/musafir-avatar.jpg",
-        "rig_mode": "photoreal_landmark_canvas" if not avatar_eval["live_webrtc_ready"] else avatar_eval["active_mode"],
+        "avatar_asset": None,
+        "rig_mode": "voice_assistant_orb" if not avatar_eval["live_webrtc_ready"] else avatar_eval["active_mode"],
         "avatar_status": avatar_eval,
         "supported_languages": ["auto", "en", "hi", "gu", "hinglish", "gujlish", "mixed"],
         "response_language_options": [
@@ -353,6 +355,8 @@ def get_voice_status() -> Dict[str, Any]:
         "visemes_supported": True,
         "viseme_set": "openxr_15",
         "streaming_transport": "websocket_parallel_sentence_pipeline",
+        "ttfa_target_ms": 1500,
+        "gujarati_offline_fallback": "Falls back to Hindi/English voice synthesis when edge-tts and SARVAM_API_KEY are unavailable; live Gujarati pronunciation requires human listening verification.",
         "voice_persona": VOICE_CONFIG["persona"],
         "models_warmed": _KOKORO_ENGINE is not None and _WHISPER_MODEL is not None,
         "tts_cache_entries": len(_TTS_CACHE),

@@ -406,11 +406,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           title="Open MUSAFIR AI Voice & Trade Companion"
           className="fixed bottom-5 right-5 z-40 group flex items-center gap-2.5 bg-[#090909] hover:bg-[#123B58] text-white pl-1.5 pr-4 py-1.5 rounded-full shadow-lg border border-white/15 transition-all"
         >
-          <img
-            src="/assets/musafir-avatar.jpg"
-            alt="MUSAFIR AI"
-            className="w-9 h-9 rounded-full object-cover object-top border border-[#3B82F6]"
-          />
+          <div className="w-9 h-9 rounded-full bg-[#1769AA] text-white flex items-center justify-center shrink-0">
+            <Mic className="w-4 h-4" />
+          </div>
           <div className="text-left">
             <p className="text-[11px] font-bold leading-none">MUSAFIR AI</p>
             <p className="text-[10px] text-[#AAB5BE] mt-0.5">Voice · EN / HI / GU</p>

@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import time
 from typing import Optional
 
 import httpx
@@ -16,7 +17,8 @@ from app.services.avatar_provider import (
     create_realtime_avatar_session,
     evaluate_digital_human_providers,
 )
-from app.services.musafir_engine import run_musafir_turn
+from app.services.musafir_engine import run_musafir_turn, run_musafir_turn_async
+from app.services.musafir_structured import build_workspace_pulse
 from app.services.voice_service import (
     LangCode,
     get_voice_status,
@@ -71,6 +73,16 @@ def musafir_avatar_session(ctx: OrgContext = Depends(get_org_context)):
     return create_realtime_avatar_session()
 
 
+@router.get("/workspace-pulse")
+def musafir_workspace_pulse(
+    transaction_id: Optional[str] = None,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    """Returns real workspace document verification state, discrepancies, shipments, risks, and charts."""
+    return build_workspace_pulse(db, ctx.organisation.id, transaction_id)
+
+
 @router.get("/preferences")
 def get_musafir_preferences(ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
     """Returns persisted output language preference across user sessions."""
@@ -83,13 +95,20 @@ def get_musafir_preferences(ctx: OrgContext = Depends(get_org_context), db: Sess
         .order_by(MusafirConversation.updated_at.desc())
         .first()
     )
-    saved = latest.preferred_language if latest and latest.preferred_language in ("en", "hinglish", "gujlish") else "en"
+    saved = (
+        latest.preferred_language
+        if latest and latest.preferred_language in ("auto", "en", "hi", "gu", "hinglish", "gujlish")
+        else "auto"
+    )
     return {
         "preferred_language": saved,
         "options": [
+            {"code": "auto", "label": "Auto Detect"},
             {"code": "en", "label": "English"},
-            {"code": "hinglish", "label": "हिंदी + English (Hinglish)"},
-            {"code": "gujlish", "label": "ગુજરાતી + English (Gujlish)"},
+            {"code": "hi", "label": "हिंदी (Hindi)"},
+            {"code": "gu", "label": "ગુજરાતી (Gujarati)"},
+            {"code": "hinglish", "label": "Hinglish"},
+            {"code": "gujlish", "label": "Gujlish"},
         ],
     }
 
@@ -201,6 +220,11 @@ def _serialize_message(reply: MusafirMessage):
         "provider_used": reply.provider_used,
         "expression": getattr(reply, "expression", "attentive"),
         "intelligence_panel": getattr(reply, "intelligence_panel", []),
+        "verification_status": getattr(reply, "verification_status", "not checked"),
+        "recommended_actions": getattr(reply, "recommended_actions", []),
+        "uncertainty_note": getattr(reply, "uncertainty_note", ""),
+        "is_demo": getattr(reply, "is_demo", False),
+        "error_notice": getattr(reply, "error_notice", None),
         "created_at": reply.created_at.isoformat() if reply.created_at else None,
     }
 
@@ -383,7 +407,12 @@ async def musafir_realtime_ws(websocket: WebSocket):
                             db.add(conv)
                             db.flush()
 
-                        reply = run_musafir_turn(
+                        turn_t0 = time.perf_counter()
+
+                        async def _on_delta(partial_txt: str):
+                            await websocket.send_json({"type": "partial_transcript", "text": partial_txt})
+
+                        reply = await run_musafir_turn_async(
                             db=db,
                             ctx=ctx,
                             conv=conv,
@@ -391,15 +420,18 @@ async def musafir_realtime_ws(websocket: WebSocket):
                             input_mode="voice" if (is_audio or turn_payload.get("input_mode") == "voice") else "text",
                             requested_lang=pref_lang,
                             voice_language=voice_lang,
+                            on_delta_text=_on_delta,
                         )
                         tts_lang = getattr(reply, "tts_language", None) or reply.language
                         expr = getattr(reply, "expression", "attentive")
                         speech_speed = float(getattr(reply, "speech_speed", 1.0) or turn_payload.get("speed") or 1.0)
+                        turn_ms = int((time.perf_counter() - turn_t0) * 1000)
 
                         await websocket.send_json({
                             "type": "turn_result",
                             "conversation_id": conv.id,
                             "preferred_language": conv.preferred_language,
+                            "turn_ms": turn_ms,
                             "message": _serialize_message(reply),
                         })
 
@@ -410,8 +442,6 @@ async def musafir_realtime_ws(websocket: WebSocket):
                                 sentences = [ack_text, *sentences]
                             total = len(sentences)
                             if total > 0:
-                                # Synthesize Sentence 0 immediately uncontended (usually <5ms if cached opener),
-                                # then look-ahead prefetch Sentence 1..N while Sentence 0 plays on client.
                                 first_synth = await asyncio.to_thread(synthesize_speech, sentences[0], tts_lang, speech_speed)  # type: ignore[arg-type]
                                 synth_tasks = [
                                     asyncio.create_task(asyncio.to_thread(synthesize_speech, s, tts_lang, speech_speed))  # type: ignore[arg-type]
@@ -426,6 +456,7 @@ async def musafir_realtime_ws(websocket: WebSocket):
                                         "text": sentences[idx],
                                         "expression": expr,
                                         "latency_ms": getattr(synth, "latency_ms", 0),
+                                        "ttfa_ms": int((time.perf_counter() - turn_t0) * 1000) if idx == 0 else None,
                                         "duration_ms": getattr(synth, "duration_ms", 0),
                                         "visemes": getattr(synth, "visemes", []),
                                         "provider": synth.provider,
@@ -439,6 +470,11 @@ async def musafir_realtime_ws(websocket: WebSocket):
                             if not t.done():
                                 t.cancel()
                         return
+                    except Exception:
+                        await websocket.send_json({
+                            "type": "error",
+                            "user_message": "I hit a temporary snag connecting to TradeCheck's assistant service. Please try again in a moment.",
+                        })
                     finally:
                         db.close()
 

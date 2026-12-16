@@ -188,7 +188,9 @@ export default function DashboardOverviewPage() {
           </Link>
 
           <Link href="/app/musafir" className="bg-[#090909] text-white rounded-xl p-4 shadow-card flex items-center gap-3 hover:bg-[#123B58] transition-colors">
-            <img src="/assets/musafir-avatar.jpg" alt="MUSAFIR AI" className="w-10 h-10 rounded-full object-cover object-top border border-[#3B82F6] shrink-0" />
+            <div className="w-10 h-10 rounded-full bg-[#1769AA] text-white flex items-center justify-center shrink-0">
+              <Mic className="w-4 h-4" />
+            </div>
             <div>
               <p className="text-xs font-bold flex items-center gap-1.5"><Mic className="w-3.5 h-3.5 text-[#3B82F6]" /> Ask MUSAFIR AI</p>
               <p className="text-[11px] text-[#AAB5BE] mt-0.5">Query shipments, invoices, profit &amp; tasks in EN/HI/GU</p>

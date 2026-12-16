@@ -255,7 +255,7 @@ def extract_multilingual_intents(norm_text: str, raw_low: str) -> Set[str]:
         intents.add("payments_receivables")
     if any(k in nt for k in [" supplier ", " buyer ", " genuine ", " verify ", " fraud ", " trust ", " counterparty ", " broker "]):
         intents.add("supplier_verification")
-    if any(k in nt for k in [" discrepancy ", " mismatch ", " document ", " packing ", " lc ", " ucp ", " flag", " compare ", " missing "]):
+    if any(k in nt for k in [" discrepancy ", " discrepancies ", " mismatch ", " document ", " documents ", " packing ", " lc ", " ucp ", " flag", " compare ", " missing ", " compliant ", " compliance ", " verified "]):
         intents.add("documents_discrepancies")
     if any(k in nt for k in [" profit ", " margin ", " landed ", " cost ", " fx ", " forex ", " calculate "]):
         intents.add("profitability")
