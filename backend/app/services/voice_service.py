@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import logging
 import os
@@ -16,6 +17,7 @@ import httpx
 import numpy as np
 
 from app.core.config import get_settings
+from app.services.avatar_provider import evaluate_digital_human_providers
 from app.services.viseme_aligner import align_visemes_to_audio
 
 logger = logging.getLogger("tradecheck.voice")
@@ -59,15 +61,17 @@ VOICE_CONFIG: Dict[str, Any] = {
             "en": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-3Hz"},
             "hi": {"voice": "hi-IN-MadhurNeural", "rate": "-2%", "pitch": "-2Hz"},
             "gu": {"voice": "gu-IN-NiranjanNeural", "rate": "-2%", "pitch": "-2Hz"},
-            "hinglish": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-2Hz"},
-            "gujlish": {"voice": "en-IN-PrabhatNeural", "rate": "-2%", "pitch": "-2Hz"},
+            # Hinglish routes through hi-IN-MadhurNeural with code-mixed Devanagari+English pronunciation
+            "hinglish": {"voice": "hi-IN-MadhurNeural", "rate": "+0%", "pitch": "-2Hz"},
+            # Gujlish routes through gu-IN-NiranjanNeural with code-mixed Gujarati+English pronunciation
+            "gujlish": {"voice": "gu-IN-NiranjanNeural", "rate": "-2%", "pitch": "-2Hz"},
         },
         "secondary": {
             "en": {"voice": "en-US-BrianMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
-            "hi": {"voice": "en-US-AndrewMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
+            "hi": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-2Hz"},
             "gu": {"voice": "en-IN-PrabhatNeural", "rate": "-2%", "pitch": "-2Hz"},
-            "hinglish": {"voice": "en-US-AndrewMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
-            "gujlish": {"voice": "en-US-AndrewMultilingualNeural", "rate": "+0%", "pitch": "-2Hz"},
+            "hinglish": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-2Hz"},
+            "gujlish": {"voice": "en-IN-PrabhatNeural", "rate": "+0%", "pitch": "-2Hz"},
         },
     },
     "stt": {
@@ -188,15 +192,87 @@ def sanitize_for_speech(text: str, language: LangCode = "en") -> str:
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
     s = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "", s, flags=re.IGNORECASE)
 
-    s = re.sub(r"\bUSD\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 US dollars", s)
-    s = re.sub(r"\bINR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 rupees", s)
+    s = re.sub(r"₹\s*([0-9,]+(?:\.[0-9]+)?)", r"INR \1", s)
+    s = re.sub(r"\$\s*([0-9,]+(?:\.[0-9]+)?)", r"USD \1", s)
+    if language in {"hi", "hinglish"}:
+        s = re.sub(r"\bUSD\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 US dollars", s)
+        s = re.sub(r"\bINR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 रुपये", s)
+    elif language in {"gu", "gujlish"}:
+        s = re.sub(r"\bUSD\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 US dollars", s)
+        s = re.sub(r"\bINR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 રૂપિયા", s)
+    else:
+        s = re.sub(r"\bUSD\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 US dollars", s)
+        s = re.sub(r"\bINR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 rupees", s)
     s = re.sub(r"\bEUR\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 euros", s)
     s = re.sub(r"\beBRC\b", "e B R C", s)
+    s = re.sub(r"\bRoDTEP\b", "Rodtep", s)
     if language in {"en", "hinglish", "gujlish", "auto", "mixed"}:
         s = re.sub(r"\bMUSAFIR\b|\bMusafir\b", "Musaafir", s)
     s = s.replace("->", " to ").replace("_", " ")
     s = re.sub(r"\s+", " ", s).strip()
     return s
+
+
+# Phonetic Roman->Script word maps so Hinglish/Gujlish voices pronounce Indian words authentically
+# while keeping English trade terms (HS Code, FOB, CIF, RoDTEP, Customs Clearance) in natural English.
+_HINGLISH_SPEECH_MAP: Dict[str, str] = {
+    "namaste": "नमस्ते", "achha": "अच्छा", "accha": "अच्छा", "toh": "तो", "pehle": "पहले",
+    "hum": "हम", "aapka": "आपका", "aapke": "आपके", "aapki": "आपकी", "aap": "आप", "aapko": "आपको",
+    "karenge": "करेंगे", "karna": "करना", "karni": "करनी", "karne": "करने", "karein": "करें", "karo": "करो",
+    "kar": "कर", "karta": "करता", "karti": "करती", "samajhte": "समझते", "samajhna": "समझना",
+    "samajh": "समझ", "samjhao": "समझाओ", "zaroori": "ज़रूरी", "zaroor": "ज़रूर", "hai": "है",
+    "hain": "हैं", "hoon": "हूँ", "hu": "हूँ", "tha": "था", "thi": "थी", "hua": "हुआ", "hui": "हुई",
+    "hue": "हुए", "raha": "रहा", "rahi": "रही", "dekh": "देख", "dekhiye": "देखिए", "dekhte": "देखते",
+    "main": "मैं", "mein": "में", "ek": "एक", "baad": "बाद", "sabse": "सबसे", "abhi": "अभी",
+    "nahi": "नहीं", "nhi": "नहीं", "kya": "क्या", "kaise": "कैसे", "kyu": "क्यों", "kyun": "क्यों",
+    "kab": "कब", "kaha": "कहाँ", "kitna": "कितना", "kitne": "कितने", "yeh": "यह", "ye": "ये",
+    "woh": "वो", "aur": "और", "ya": "या", "ki": "की", "ka": "का", "ke": "के", "ko": "को",
+    "se": "से", "par": "पर", "pe": "पे", "liye": "लिए", "saath": "साथ", "bina": "बिना",
+    "batao": "बताओ", "bataiye": "बताइए", "batata": "बताता", "bhejo": "भेजो", "bhejna": "भेजना",
+    "mila": "मिला", "milta": "मिलता", "baaki": "बाकी", "paise": "पैसे", "paisa": "पैसा",
+    "munafa": "मुनाफा", "kharch": "खर्च", "sakte": "सकते", "sakta": "सकता", "ho": "हो",
+    "chahiye": "चाहिए", "lagta": "लगता", "lekin": "लेकिन", "magar": "मगर", "koi": "कोई",
+    "kuch": "कुछ", "sab": "सब", "bhai": "भाई", "bilkul": "बिल्कुल", "theek": "ठीक",
+    "deta": "देता", "dena": "देना", "lena": "लेना", "chhota": "छोटा", "bada": "बड़ा",
+    "nikaalta": "निकालता", "aaya": "आया", "gaya": "गया", "phir": "फिर", "uski": "उसकी", "uska": "उसका",
+}
+
+_GUJLISH_SPEECH_MAP: Dict[str, str] = {
+    "namaste": "નમસ્તે", "hu": "હું", "sauthi": "સૌથી", "pehla": "પહેલા", "aapde": "આપણે",
+    "tame": "તમે", "tamaro": "તમારો", "tamari": "તમારી", "tamaru": "તમારું", "tamne": "તમને",
+    "mare": "મારે", "maru": "મારું", "mari": "મારી", "maro": "મારો", "karishu": "કરીશું",
+    "karva": "કરવા", "karvu": "કરવું", "karo": "કરો", "karyu": "કર્યું", "kare": "કરે",
+    "kari": "કરી", "kariye": "કરીએ", "pachi": "પછી", "pachhi": "પછી", "chhe": "છે", "che": "છે",
+    "cho": "છો", "chho": "છો", "chhu": "છું", "chokkas": "ચોક્કસ", "sachu": "સાચું", "khotu": "ખોટું",
+    "malse": "મળશે", "aavse": "આવશે", "aavyu": "આવ્યું", "aavya": "આવ્યા", "batavo": "બતાવો",
+    "samjavo": "સમજાવો", "samjhay": "સમજાય", "samajh": "સમજ", "gayu": "ગયું", "nathi": "નથી",
+    "kem": "કેમ", "shu": "શું", "su": "શું", "kyare": "ક્યારે", "ketla": "કેટલા", "ketlu": "કેટલું",
+    "ane": "અને", "mate": "માટે", "ma": "માં", "ni": "ની", "nu": "નું", "na": "ના", "ne": "ને",
+    "thi": "થી", "par": "પર", "mathi": "માંથી", "baaki": "બાકી", "paisa": "પૈસા", "nafo": "નફો",
+    "kharch": "ખર્ચ", "kharcho": "ખર્ચો", "maal": "માલ", "atkyu": "અટક્યું", "hoy": "હોય",
+    "pan": "પણ", "thay": "થાય", "thayu": "થયું", "thase": "થશે", "jovo": "જુઓ", "joye": "જોઈએ",
+    "aapo": "આપો", "aaje": "આજે", "haal": "હાલ", "j": "જ", "lavu": "લાવું", "ganatri": "ગણતરી",
+    "fakat": "ફક્ત", "bad": "બાદ", "sako": "શકો", "shaku": "શકું", "shakye": "શકીએ", "bolo": "બોલો",
+    "barabar": "બરાબર", "thodu": "થોડું", "dhime": "ધીમે", "bolish": "બોલીશ", "aa": "આ",
+    "te": "તે", "tema": "તેમાં", "e": "એ", "tunk": "ટૂંક", "haju": "હજુ", "pase": "પાસે",
+}
+
+
+def prepare_tts_pronunciation_text(text: str, language: LangCode) -> str:
+    """
+    Converts Romanized Hindi/Gujarati words into native Unicode script ONLY for voice synthesis
+    so Indian neural voices pronounce Hinglish/Gujlish natively while leaving English trade terms intact.
+    """
+    word_map = _HINGLISH_SPEECH_MAP if language == "hinglish" else (_GUJLISH_SPEECH_MAP if language == "gujlish" else None)
+    if not word_map:
+        return text
+
+    def _swap(match: re.Match) -> str:
+        tok = match.group(0)
+        repl = word_map.get(tok.lower())
+        return repl if repl else tok
+
+    return re.sub(r"\b[a-zA-Z]+\b", _swap, text)
 
 
 def split_speech_sentences(text: str, language: LangCode = "en", max_chars: int = 165) -> List[str]:
@@ -229,20 +305,24 @@ def split_speech_sentences(text: str, language: LangCode = "en", max_chars: int 
 
 
 def get_voice_status() -> Dict[str, Any]:
+    sarvam_ready = bool(settings.SARVAM_API_KEY)
     el_ready = bool(settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_VOICE_ID)
+    cartesia_ready = bool(settings.CARTESIA_API_KEY and settings.CARTESIA_VOICE_ID)
     oai_ready = bool(settings.OPENAI_API_KEY)
     gemini_ready = bool(settings.GEMINI_API_KEY)
     cache = Path(VOICE_CONFIG["kokoro_local"]["model_dir"])
     kokoro_ready = (cache / "kokoro-v1.0.int8.onnx").exists() and (cache / "voices-v1.0.bin").exists()
 
-    if el_ready:
-        active_tts = "elevenlabs_neural"
+    if sarvam_ready:
+        active_tts = "sarvam_bulbul_v2"
+    elif el_ready:
+        active_tts = "elevenlabs_multilingual"
+    elif cartesia_ready:
+        active_tts = "cartesia_sonic_2"
     elif oai_ready:
         active_tts = "openai_onyx_neural"
-    elif kokoro_ready:
-        active_tts = "kokoro_local_baritone"
     else:
-        active_tts = "edge_neural_baritone"
+        active_tts = "edge_indian_neural_with_kokoro_fallback"
 
     active_stt = "openai_whisper" if oai_ready else "local_faster_whisper"
     active_llm = (
@@ -253,25 +333,33 @@ def get_voice_status() -> Dict[str, Any]:
         or oai_ready
         else "local_trade_intelligence"
     )
+    avatar_eval = evaluate_digital_human_providers()
 
     return {
         "assistant": "MUSAFIR AI",
         "avatar_asset": "/assets/musafir-avatar.jpg",
-        "rig_mode": "photoreal_landmark_canvas",
+        "rig_mode": "photoreal_landmark_canvas" if not avatar_eval["live_webrtc_ready"] else avatar_eval["active_mode"],
+        "avatar_status": avatar_eval,
         "supported_languages": ["auto", "en", "hi", "gu", "hinglish", "gujlish", "mixed"],
+        "response_language_options": [
+            {"code": "en", "label": "English"},
+            {"code": "hinglish", "label": "हिंदी + English (Hinglish)"},
+            {"code": "gujlish", "label": "ગુજરાતી + English (Gujlish)"},
+        ],
         "llm_provider": active_llm,
         "tts_provider": active_tts,
         "stt_provider": active_stt,
         "neural_voice_configured": True,
         "visemes_supported": True,
         "viseme_set": "openxr_15",
-        "avatar_asset": "/assets/musafir-avatar.jpg",
         "streaming_transport": "websocket_parallel_sentence_pipeline",
         "voice_persona": VOICE_CONFIG["persona"],
         "models_warmed": _KOKORO_ENGINE is not None and _WHISPER_MODEL is not None,
         "tts_cache_entries": len(_TTS_CACHE),
         "providers": {
+            "sarvam_configured": sarvam_ready,
             "elevenlabs_configured": el_ready,
+            "cartesia_configured": cartesia_ready,
             "openai_configured": oai_ready,
             "gemini_configured": gemini_ready,
             "kokoro_local_ready": kokoro_ready,
@@ -279,8 +367,14 @@ def get_voice_status() -> Dict[str, Any]:
             "selected_architecture": (
                 "Streaming SSE LLM + WebSocket Parallel TTS"
                 if (gemini_ready or oai_ready)
-                else "Hybrid Low-Latency WS Pipeline (Pre-warmed Faster-Whisper + Cached/Kokoro Baritone)"
+                else "Hybrid Low-Latency WS Pipeline (Indian Edge Neural + Phoneme Align + Offline Kokoro Fallback)"
             ),
+            "voice_audition_evaluation": {
+                "sarvam_bulbul_v2": {"configured": sarvam_ready, "strengths": "Authentic EN-IN/HI/GU code-mixing; requires SARVAM_API_KEY"},
+                "elevenlabs_v4_multilingual": {"configured": el_ready, "strengths": "High vocal warmth & stability; weaker native Gujarati than Sarvam/Niranjan"},
+                "cartesia_sonic_2": {"configured": cartesia_ready, "strengths": "~90ms ultra-low TTFB streaming; limited native Gujarati prosody"},
+                "indian_edge_neural": {"configured": True, "voices": "en-IN-PrabhatNeural / hi-IN-MadhurNeural / gu-IN-NiranjanNeural", "word_boundary_ms": True},
+            },
             "realtime_evaluation": {
                 "gemini_live_api": {
                     "configured": gemini_ready,
@@ -296,7 +390,7 @@ def get_voice_status() -> Dict[str, Any]:
                 },
                 "hybrid_ws_pipeline": {
                     "configured": True,
-                    "expected_latency_ms": "<50ms cached ack / 250-500ms warm neural sentence 0",
+                    "expected_latency_ms": "<50ms cached ack / live Indian Neural WordBoundary",
                     "strengths": "Zero idle API cost, offline resilient, 100% deterministic grounding on TradeCheck DB",
                     "status": "active",
                 },
@@ -495,16 +589,54 @@ def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) 
             )
 
     client = _get_http_client()
+    pron_text = prepare_tts_pronunciation_text(spoken_text, language)
 
+    # 1A. Sarvam AI Bulbul v2 (authentic Indian EN / HI / GU / Hinglish / Gujlish voice identity)
+    if settings.SARVAM_API_KEY:
+        try:
+            sarvam_lang = {"en": "en-IN", "hi": "hi-IN", "hinglish": "hi-IN", "gu": "gu-IN", "gujlish": "gu-IN"}.get(language, "en-IN")
+            r = client.post(
+                "https://api.sarvam.ai/text-to-speech",
+                headers={"api-subscription-key": settings.SARVAM_API_KEY},
+                json={
+                    "inputs": [pron_text[:500]],
+                    "target_language_code": sarvam_lang,
+                    "speaker": settings.SARVAM_SPEAKER or "abhilash",
+                    "model": "bulbul:v2",
+                    "pace": speed_norm,
+                    "enable_preprocessing": True,
+                },
+                timeout=14.0,
+            )
+            if r.status_code == 200:
+                audios = r.json().get("audios") or []
+                if audios:
+                    wav_raw = base64.b64decode(audios[0])
+                    res = _finalize_with_visemes(
+                        VoiceSynthesisResult(
+                            ok=True,
+                            provider="sarvam_bulbul_v2",
+                            content_type="audio/wav",
+                            audio_bytes=wav_raw,
+                            latency_ms=int((time.perf_counter() - t0) * 1000),
+                        ),
+                        pron_text,
+                        language,
+                    )
+                    return _store_tts_cache(cache_key, res)
+        except Exception as exc:
+            logger.warning("Sarvam TTS error: %s", type(exc).__name__)
+
+    # 1B. ElevenLabs Multilingual
     if settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_VOICE_ID and (
-        language in VOICE_CONFIG["elevenlabs"]["supported_languages"]
+        language in {"en", "hi", "hinglish"}
     ):
         try:
             r = client.post(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{settings.ELEVENLABS_VOICE_ID}/stream",
                 headers={"xi-api-key": settings.ELEVENLABS_API_KEY, "Accept": "audio/mpeg"},
                 json={
-                    "text": spoken_text,
+                    "text": pron_text,
                     "model_id": VOICE_CONFIG["elevenlabs"]["model_id"],
                     "voice_settings": VOICE_CONFIG["elevenlabs"]["default_voice_settings"],
                 },
@@ -519,12 +651,42 @@ def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) 
                         audio_bytes=r.content,
                         latency_ms=int((time.perf_counter() - t0) * 1000),
                     ),
-                    spoken_text,
+                    pron_text,
                     language,
                 )
                 return _store_tts_cache(cache_key, res)
         except Exception as exc:
             logger.warning("ElevenLabs error: %s", type(exc).__name__)
+
+    # 1C. Cartesia Sonic 2
+    if settings.CARTESIA_API_KEY and settings.CARTESIA_VOICE_ID:
+        try:
+            r = client.post(
+                "https://api.cartesia.ai/tts/bytes",
+                headers={"X-API-Key": settings.CARTESIA_API_KEY, "Cartesia-Version": "2024-06-10"},
+                json={
+                    "model_id": "sonic-2",
+                    "transcript": pron_text,
+                    "voice": {"mode": "id", "id": settings.CARTESIA_VOICE_ID},
+                    "output_format": {"container": "wav", "encoding": "pcm_s16le", "sample_rate": 24000},
+                },
+                timeout=14.0,
+            )
+            if r.status_code == 200 and r.content:
+                res = _finalize_with_visemes(
+                    VoiceSynthesisResult(
+                        ok=True,
+                        provider="cartesia_sonic_2",
+                        content_type="audio/wav",
+                        audio_bytes=r.content,
+                        latency_ms=int((time.perf_counter() - t0) * 1000),
+                    ),
+                    pron_text,
+                    language,
+                )
+                return _store_tts_cache(cache_key, res)
+        except Exception as exc:
+            logger.warning("Cartesia TTS error: %s", type(exc).__name__)
 
     if settings.OPENAI_API_KEY:
         try:
@@ -534,7 +696,7 @@ def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) 
                 json={
                     "model": VOICE_CONFIG["openai"]["model"],
                     "voice": VOICE_CONFIG["openai"]["voice"],
-                    "input": spoken_text,
+                    "input": pron_text,
                     "speed": speed_norm,
                     "response_format": "mp3",
                 },
@@ -549,68 +711,20 @@ def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) 
                         audio_bytes=r.content,
                         latency_ms=int((time.perf_counter() - t0) * 1000),
                     ),
-                    spoken_text,
+                    pron_text,
                     language,
                 )
                 return _store_tts_cache(cache_key, res)
         except Exception as exc:
             logger.warning("OpenAI TTS error: %s", type(exc).__name__)
 
-    # Hinglish & Gujlish prefer Indian-accent neural voice when online, switching to local Kokoro in 0ms when offline
-    if language in {"hinglish", "gujlish", "mixed"}:
-        edge_mixed = _synthesize_edge_sync(spoken_text, language, speed_mul=speed_norm)
-        if edge_mixed:
-            audio_bytes, voice_id, boundaries = edge_mixed
-            res = _finalize_with_visemes(
-                VoiceSynthesisResult(
-                    ok=True,
-                    provider=f"edge_neural:{voice_id}",
-                    content_type="audio/mpeg",
-                    audio_bytes=audio_bytes,
-                    latency_ms=int((time.perf_counter() - t0) * 1000),
-                ),
-                spoken_text,
-                language,
-                word_boundaries=boundaries,
-            )
-            return _store_tts_cache(cache_key, res)
-        wav_bytes = _synthesize_kokoro(spoken_text, "en", speed_mul=speed_norm)
-        if wav_bytes:
-            res = _finalize_with_visemes(
-                VoiceSynthesisResult(
-                    ok=True,
-                    provider="kokoro_local:bm_daniel",
-                    content_type="audio/wav",
-                    audio_bytes=wav_bytes,
-                    latency_ms=int((time.perf_counter() - t0) * 1000),
-                ),
-                spoken_text,
-                "en",
-            )
-            return _store_tts_cache(cache_key, res)
-
-    # Local offline neural voice for English & Hindi (zero network latency spikes)
-    kokoro_key: LangCode = "en" if language == "auto" else language
-    if kokoro_key in VOICE_CONFIG["kokoro_local"]["voices"]:
-        wav_bytes = _synthesize_kokoro(spoken_text, kokoro_key, speed_mul=speed_norm)
-        if wav_bytes:
-            v_id = VOICE_CONFIG["kokoro_local"]["voices"][kokoro_key]["voice"]
-            res = _finalize_with_visemes(
-                VoiceSynthesisResult(
-                    ok=True,
-                    provider=f"kokoro_local:{v_id}",
-                    content_type="audio/wav",
-                    audio_bytes=wav_bytes,
-                    latency_ms=int((time.perf_counter() - t0) * 1000),
-                ),
-                spoken_text,
-                kokoro_key,
-            )
-            return _store_tts_cache(cache_key, res)
-
-    edge_res = _synthesize_edge_sync(spoken_text, language, speed_mul=speed_norm)
+    # 2. Primary Indian Male Neural Voices (en-IN-PrabhatNeural, hi-IN-MadhurNeural, gu-IN-NiranjanNeural)
+    # Hinglish & Gujlish receive code-mixed Devanagari/Gujarati transform so Indian words pronounce natively!
+    edge_target: LangCode = "en" if language == "auto" else language
+    edge_res = _synthesize_edge_sync(pron_text, edge_target, speed_mul=speed_norm)
     if edge_res:
         audio_bytes, voice_id, boundaries = edge_res
+        vis_lang: LangCode = "hi" if edge_target == "hinglish" else ("gu" if edge_target == "gujlish" else edge_target)
         res = _finalize_with_visemes(
             VoiceSynthesisResult(
                 ok=True,
@@ -619,15 +733,15 @@ def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) 
                 audio_bytes=audio_bytes,
                 latency_ms=int((time.perf_counter() - t0) * 1000),
             ),
-            spoken_text,
-            language,
+            pron_text,
+            vis_lang,
             word_boundaries=boundaries,
         )
         return _store_tts_cache(cache_key, res)
 
-    # Guaranteed offline phonetic fallback for Gujarati when Edge neural network is unavailable
-    if language == "gu":
-        wav_bytes = _synthesize_kokoro(spoken_text, "gu", speed_mul=speed_norm)
+    # 3. Local Offline Neural Fallbacks (when Edge cloud is unreachable/sandboxed)
+    if language in {"gu", "gujlish"}:
+        wav_bytes = _synthesize_kokoro(pron_text, "gu", speed_mul=speed_norm)
         if wav_bytes:
             res = _finalize_with_visemes(
                 VoiceSynthesisResult(
@@ -637,10 +751,41 @@ def synthesize_speech(text: str, language: LangCode = "en", speed: float = 1.0) 
                     audio_bytes=wav_bytes,
                     latency_ms=int((time.perf_counter() - t0) * 1000),
                 ),
-                spoken_text,
+                pron_text,
                 "gu",
             )
             return _store_tts_cache(cache_key, res)
+
+    if language in {"hi", "hinglish"}:
+        wav_bytes = _synthesize_kokoro(pron_text, "hi", speed_mul=speed_norm)
+        if wav_bytes:
+            res = _finalize_with_visemes(
+                VoiceSynthesisResult(
+                    ok=True,
+                    provider="kokoro_local:hm_omega",
+                    content_type="audio/wav",
+                    audio_bytes=wav_bytes,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                ),
+                pron_text,
+                "hi",
+            )
+            return _store_tts_cache(cache_key, res)
+
+    wav_bytes = _synthesize_kokoro(spoken_text, "en", speed_mul=speed_norm)
+    if wav_bytes:
+        res = _finalize_with_visemes(
+            VoiceSynthesisResult(
+                ok=True,
+                provider="kokoro_local:bm_daniel",
+                content_type="audio/wav",
+                audio_bytes=wav_bytes,
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+            ),
+            spoken_text,
+            "en",
+        )
+        return _store_tts_cache(cache_key, res)
 
     return VoiceSynthesisResult(
         ok=False,

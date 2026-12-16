@@ -59,11 +59,24 @@ class Settings(BaseSettings):
     TESSERACT_CMD: str = ""
     OCR_DPI: int = 250
 
-    # Modular Voice, Logistics & FX Adapters (never exposed to client)
+    # Modular Voice, Digital Human Avatar, Logistics & FX Adapters (never exposed to client)
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_VOICE_ID: str = ""
+    CARTESIA_API_KEY: str = ""
+    CARTESIA_VOICE_ID: str = ""
+    SARVAM_API_KEY: str = ""
+    SARVAM_SPEAKER: str = "abhilash"
     OPENAI_TTS_MODEL: str = "tts-1-hd"
     OPENAI_TTS_VOICE: str = "onyx"
+
+    # Real-Time Digital Human Video Adapters (Simli / HeyGen / Tavus)
+    SIMLI_API_KEY: str = ""
+    SIMLI_FACE_ID: str = ""
+    HEYGEN_API_KEY: str = ""
+    HEYGEN_AVATAR_ID: str = ""
+    TAVUS_API_KEY: str = ""
+    TAVUS_REPLICA_ID: str = ""
+    TAVUS_PERSONA_ID: str = ""
     EXCHANGE_RATE_API_URL: str = ""
     CARRIER_TRACKING_API_URL: str = ""
     CARRIER_TRACKING_API_KEY: str = ""

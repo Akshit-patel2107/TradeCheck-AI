@@ -830,10 +830,13 @@ def run_musafir_turn(
         conversation_last_style=last_style,
         voice_language_pref=voice_language or "auto",
     )
+    is_temp_override = bool(nlp.explicit_switch_requested) and bool(
+        re.search(r"\b(this one|just this|for now|temporarily|only once|aa ek|ye wala)\b", user_text.lower())
+    )
     style = nlp.effective_response_style
-    if nlp.explicit_switch_requested:
+    if nlp.explicit_switch_requested and not is_temp_override:
         conv.preferred_language = nlp.explicit_switch_requested
-    elif requested_lang and requested_lang != "auto":
+    elif requested_lang and requested_lang != "auto" and not is_temp_override:
         conv.preferred_language = requested_lang
     elif not conv.preferred_language:
         conv.preferred_language = "auto"
@@ -852,6 +855,42 @@ def run_musafir_turn(
 
     prev_msgs = [*prior_msgs, user_msg]
     history = [{"role": m.role, "content": m.content[:400]} for m in prev_msgs[-8:]]
+
+    meaningful_tokens = re.findall(r"[a-zA-Z0-9\u0900-\u097f\u0a80-\u0aff]{2,}", user_text.strip())
+    is_meaningful_single = user_text.strip().lower() in {"hi", "ok", "yes", "no", "haan", "na"}
+    if not meaningful_tokens and not is_meaningful_single:
+        clarify_msg = _localize_summary(
+            style,
+            "I didn't quite catch that — could you repeat or tell me which product, country, invoice, or shipment you'd like to check?",
+            "माफ़ कीजिए, मैं ठीक से समझ नहीं पाया — कृपया फिर से बताएं कि आप किस प्रोडक्ट, देश, इनवॉइस या शिपमेंट के बारे में पूछना चाहते हैं?",
+            "માફ કરજો, હું સ્પષ્ટ સમજી શક્યો નહીં — કૃપા કરીને કયા પ્રોડક્ટ, દેશ, ઇન્વૉઇસ કે શિપમેન્ટ વિશે પૂછવું છે તે ફરીથી કહેશો?",
+            "Maaf kijiye, main clearly samajh nahi paya — aap dubara bata sakte hain ki kis product, country, invoice ya shipment ke baare mein check karna hai?",
+            "Maaf karjo, hu barabar samjhi nahi shakyo — tame fari thi kehsho ke kaya product, country, invoice ke shipment vishe puchhvu chhe?",
+        )
+        assistant_msg = MusafirMessage(
+            organisation_id=ctx.organisation.id,
+            conversation_id=conv.id,
+            role="assistant",
+            language=style,
+            content=clarify_msg,
+            input_mode="text",
+            tool_calls_log=[],
+            citations=[],
+            pending_approval_id=None,
+            provider_used="clarification",
+        )
+        assistant_msg.tts_language = nlp.tts_language
+        assistant_msg.detected_language = nlp.detected_style
+        assistant_msg.is_code_mixed = nlp.is_code_mixed
+        assistant_msg.response_style = style
+        assistant_msg.explicit_switch = None
+        assistant_msg.expression = "attentive"
+        assistant_msg.intelligence_panel = []
+        assistant_msg.ack_text = None
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(assistant_msg)
+        return assistant_msg
 
     low = user_text.lower()
     norm_low = nlp.normalized_text.lower()
@@ -1448,7 +1487,8 @@ def run_musafir_turn(
     assistant_msg.detected_language = nlp.detected_style
     assistant_msg.is_code_mixed = nlp.is_code_mixed
     assistant_msg.response_style = style
-    assistant_msg.explicit_switch = nlp.explicit_switch_requested
+    assistant_msg.explicit_switch = None if is_temp_override else nlp.explicit_switch_requested
+    assistant_msg.temporary_language_override = is_temp_override
     assistant_msg.expression = _detect_conversation_expression(intents, tool_context, llm_answer)
     assistant_msg.intelligence_panel = _build_intelligence_panel(tool_context, intents)
     assistant_msg.ack_text = _pick_natural_opener(nlp.tts_language, tool_calls_log) if input_mode == "voice" else None

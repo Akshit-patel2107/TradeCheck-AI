@@ -5,7 +5,11 @@ import struct
 import time
 import wave
 
-from app.services.voice_service import get_voice_status, synthesize_speech
+from app.services.voice_service import (
+    get_voice_status,
+    prepare_tts_pronunciation_text,
+    synthesize_speech,
+)
 
 
 def _register_org(client, email: str, org_name: str):
@@ -265,3 +269,149 @@ def test_v4_market_scope_conversational_memory_voice_controls_and_ethics(client)
     )
     assert short.status_code == 200
     assert len(short.json()["message"]["content"]) <= 220
+
+
+def test_universal_input_9_matrix_preferences_and_honest_avatar_endpoints(client):
+    """
+    Tests:
+    1) All 9 combinations: {English, Hindi, Gujarati} input x {English, Hinglish, Gujlish} output
+    2) Temporary override ("explain this one in English") preserves permanent preference
+    3) Unintelligible / near-zero signal input triggers polite clarification
+    4) Pronunciation normalization converts Roman Hindi/Gujarati words without mangling trade terms
+    5) /musafir/preferences, /musafir/avatar/status, and /musafir/avatar/session report honestly
+    """
+    _, _, hdr = _register_org(client, "matrix9_qa@tradecheck.in", "Navsari Spice & Agri Exports")
+
+    # Seed realistic trade context (shipment + invoice) so all 9 turns answer from real DB state
+    cp = client.post(
+        "/api/v1/counterparties",
+        headers=hdr,
+        json={
+            "name": "Rotterdam Botanicals B.V.",
+            "party_type": "buyer",
+            "country": "Netherlands",
+            "contact_email": "ops@rotterdambotanicals.nl",
+            "verification_status": "verified",
+        },
+    ).json()
+    tx = client.post(
+        "/api/v1/transactions",
+        headers=hdr,
+        json={
+            "title": "Turmeric Export Consignment",
+            "shipment_mode": "sea",
+            "origin_country": "India",
+            "destination_country": "Netherlands",
+            "seller_name": "Navsari Spice & Agri Exports",
+            "buyer_name": "Rotterdam Botanicals B.V.",
+            "currency": "USD",
+            "total_amount": 32000.0,
+        },
+    ).json()
+    ship = client.post(
+        "/api/v1/shipments",
+        headers=hdr,
+        json={
+            "transaction_id": tx["id"],
+            "counterparty_id": cp["id"],
+            "mode": "sea",
+            "origin": "Hazira, India",
+            "destination": "Rotterdam, Netherlands",
+            "carrier": "MSC",
+        },
+    ).json()
+    client.patch(f"/api/v1/shipments/{ship['id']}", headers=hdr, json={"status": "delayed"})
+
+    inputs = [
+        ("en", "Where is my latest shipment right now?"),
+        ("hi", "मेरा ताज़ा शिपमेंट अभी कहाँ है?"),
+        ("gu", "મારું લેટેસ્ટ શિપમેન્ટ અત્યારે ક્યાં છે?"),
+    ]
+    outputs = ["en", "hinglish", "gujlish"]
+
+    # Persistent single conversation across mid-conversation preference changes
+    conv_id = None
+    for _, query in inputs:
+        for out_lang in outputs:
+            pref = client.patch(
+                "/api/v1/musafir/preferences",
+                headers=hdr,
+                json={"preferred_language": out_lang},
+            )
+            assert pref.status_code == 200
+            assert pref.json()["preferred_language"] == out_lang
+
+            turn = client.post(
+                "/api/v1/musafir/chat",
+                headers=hdr,
+                json={
+                    "conversation_id": conv_id,
+                    "message": query,
+                    "preferred_language": out_lang,
+                },
+            )
+            assert turn.status_code == 200, turn.text
+            data = turn.json()
+            if conv_id is None:
+                conv_id = data["conversation_id"]
+            else:
+                assert data["conversation_id"] == conv_id  # switching output never resets chat
+            assert data["message"]["language"] == out_lang
+            assert "Hazira" in data["message"]["content"] or "Rotterdam" in data["message"]["content"]
+
+    # Temporary override preserves permanent user choice ("gujlish")
+    temp = client.post(
+        "/api/v1/musafir/chat",
+        headers=hdr,
+        json={
+            "conversation_id": conv_id,
+            "message": "Musafir, explain this one in English: what is FOB vs CIF?",
+            "preferred_language": "gujlish",
+        },
+    )
+    assert temp.status_code == 200
+    t_data = temp.json()
+    assert t_data["message"]["language"] == "en"
+    assert t_data["message"]["temporary_language_override"] is True
+    assert t_data["preferred_language"] == "gujlish"
+
+    pref_check = client.get("/api/v1/musafir/preferences", headers=hdr)
+    assert pref_check.status_code == 200
+    assert pref_check.json()["preferred_language"] == "gujlish"
+
+    # Unintelligible / near-zero input triggers polite clarification instead of hallucination
+    clarify = client.post(
+        "/api/v1/musafir/chat",
+        headers=hdr,
+        json={"conversation_id": conv_id, "message": "??? ...", "preferred_language": "en"},
+    )
+    assert clarify.status_code == 200
+    assert clarify.json()["message"]["provider_used"] == "clarification"
+
+    # Native script pronunciation normalization keeps English trade terms clean
+    hi_spoken = prepare_tts_pronunciation_text(
+        "Namaste! Basic Customs Duty (BCD) aur RoDTEP aapka margin samajhte hain.", "hinglish"
+    )
+    assert "नमस्ते" in hi_spoken and "Basic Customs Duty" in hi_spoken and "RoDTEP" in hi_spoken
+
+    gu_spoken = prepare_tts_pronunciation_text(
+        "Tame HS Code ane FOB check karo chho?", "gujlish"
+    )
+    assert "તમે" in gu_spoken and "HS Code" in gu_spoken and "FOB" in gu_spoken
+
+    # Honest avatar readiness & status endpoints (never claims live WebRTC without credentials)
+    av_stat = client.get("/api/v1/musafir/avatar/status", headers=hdr)
+    assert av_stat.status_code == 200
+    av_data = av_stat.json()
+    assert av_data["live_webrtc_ready"] is False
+    assert av_data["active_mode"] == "local_phoneme_studio"
+    assert av_data["recommended_production_engine"] == "simli_webrtc"
+    assert "SIMLI_API_KEY" in av_data["missing_credentials_for_webrtc"]
+
+    av_sess = client.post("/api/v1/musafir/avatar/session", headers=hdr)
+    assert av_sess.status_code == 200
+    assert av_sess.json()["connected"] is False
+
+    v_stat = client.get("/api/v1/musafir/status", headers=hdr).json()
+    assert v_stat["providers"]["voice_audition_evaluation"]["sarvam_bulbul_v2"]["configured"] is False
+    assert [o["code"] for o in v_stat["response_language_options"]] == ["en", "hinglish", "gujlish"]

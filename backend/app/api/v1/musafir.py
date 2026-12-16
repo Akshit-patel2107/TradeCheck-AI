@@ -12,6 +12,10 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal, get_db
 from app.core.deps import OrgContext, get_org_context, resolve_org_context_from_token
 from app.models import MusafirConversation, MusafirMessage
+from app.services.avatar_provider import (
+    create_realtime_avatar_session,
+    evaluate_digital_human_providers,
+)
 from app.services.musafir_engine import run_musafir_turn
 from app.services.voice_service import (
     LangCode,
@@ -46,9 +50,79 @@ class TTSRequest(BaseModel):
     speed: float = Field(default=1.0, ge=0.75, le=1.25)
 
 
+class PreferencesUpdate(BaseModel):
+    preferred_language: str = Field(..., pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
+
+
 @router.get("/status")
 def musafir_status(ctx: OrgContext = Depends(get_org_context)):
     return get_voice_status()
+
+
+@router.get("/avatar/status")
+def musafir_avatar_status(ctx: OrgContext = Depends(get_org_context)):
+    """Honest readiness matrix across Simli / HeyGen / Tavus WebRTC and Phoneme-Synced Studio."""
+    return evaluate_digital_human_providers()
+
+
+@router.post("/avatar/session")
+def musafir_avatar_session(ctx: OrgContext = Depends(get_org_context)):
+    """Creates a live digital-human WebRTC session if credentials exist; otherwise reports setup status honestly."""
+    return create_realtime_avatar_session()
+
+
+@router.get("/preferences")
+def get_musafir_preferences(ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
+    """Returns persisted output language preference across user sessions."""
+    latest = (
+        db.query(MusafirConversation)
+        .filter(
+            MusafirConversation.organisation_id == ctx.organisation.id,
+            MusafirConversation.user_id == ctx.user.id,
+        )
+        .order_by(MusafirConversation.updated_at.desc())
+        .first()
+    )
+    saved = latest.preferred_language if latest and latest.preferred_language in ("en", "hinglish", "gujlish") else "en"
+    return {
+        "preferred_language": saved,
+        "options": [
+            {"code": "en", "label": "English"},
+            {"code": "hinglish", "label": "हिंदी + English (Hinglish)"},
+            {"code": "gujlish", "label": "ગુજરાતી + English (Gujlish)"},
+        ],
+    }
+
+
+@router.patch("/preferences")
+def update_musafir_preferences(
+    payload: PreferencesUpdate,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    """Updates output language preference without resetting active conversation or history."""
+    rows = (
+        db.query(MusafirConversation)
+        .filter(
+            MusafirConversation.organisation_id == ctx.organisation.id,
+            MusafirConversation.user_id == ctx.user.id,
+        )
+        .order_by(MusafirConversation.updated_at.desc())
+        .all()
+    )
+    if rows:
+        rows[0].preferred_language = payload.preferred_language
+        db.commit()
+    else:
+        conv = MusafirConversation(
+            organisation_id=ctx.organisation.id,
+            user_id=ctx.user.id,
+            title="New MUSAFIR Session",
+            preferred_language=payload.preferred_language,
+        )
+        db.add(conv)
+        db.commit()
+    return {"preferred_language": payload.preferred_language}
 
 
 @router.get("/conversations")
@@ -119,6 +193,7 @@ def _serialize_message(reply: MusafirMessage):
         "tts_language": getattr(reply, "tts_language", reply.language),
         "is_code_mixed": getattr(reply, "is_code_mixed", reply.language in ("hinglish", "gujlish", "mixed")),
         "explicit_switch": getattr(reply, "explicit_switch", None),
+        "temporary_language_override": getattr(reply, "temporary_language_override", False),
         "content": reply.content,
         "tool_calls_log": reply.tool_calls_log or [],
         "citations": reply.citations or [],
