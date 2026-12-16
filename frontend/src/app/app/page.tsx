@@ -9,11 +9,14 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Coins,
   FileText,
   FolderPlus,
   Loader2,
+  Mic,
   Search,
   ShieldAlert,
+  Ship,
   Sparkles,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -69,6 +72,12 @@ export default function DashboardOverviewPage() {
   } = useQuery<AnalyticsOverview>({
     queryKey: ["analytics-overview", activeOrg?.id],
     queryFn: () => apiFetch<AnalyticsOverview>("/analytics/overview"),
+    enabled: Boolean(activeOrg),
+  });
+
+  const { data: commandCenter } = useQuery<any>({
+    queryKey: ["command-center", activeOrg?.id],
+    queryFn: () => apiFetch("/operations/command-center"),
     enabled: Boolean(activeOrg),
   });
 
@@ -139,6 +148,52 @@ export default function DashboardOverviewPage() {
       {(actionError || analyticsError || txError) && (
         <div className="p-3.5 rounded-xl bg-[#C84F55]/10 border border-[#C84F55]/30 text-xs text-[#C84F55] font-medium">
           {actionError || (analyticsErrObj instanceof Error ? analyticsErrObj.message : "Failed to load dashboard data from backend.")}
+        </div>
+      )}
+
+      {/* Connected Operating System Pulse Strip (Derived from Real DB Tables) */}
+      {commandCenter && (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Link href="/app/finance" className="bg-white border border-[#E2E8ED] hover:border-[#168C85] rounded-xl p-4 shadow-card transition-colors">
+            <div className="flex items-center justify-between text-xs font-bold text-[#14283D]">
+              <span className="flex items-center gap-1.5"><Coins className="w-4 h-4 text-[#168C85]" /> Finance &amp; Recovery</span>
+              <span className="font-mono text-[11px] text-[#C84F55]">{commandCenter.finance.overdue_invoices} overdue</span>
+            </div>
+            <p className="mt-2 text-xs text-[#738091]">
+              {commandCenter.finance.total_receivables} receivable(s) · Outstanding:{" "}
+              {Object.keys(commandCenter.finance.outstanding_by_currency || {}).length > 0
+                ? Object.entries(commandCenter.finance.outstanding_by_currency).map(([c, v]) => `${c} ${Number(v).toLocaleString()}`).join(", ")
+                : "0"}
+            </p>
+          </Link>
+
+          <Link href="/app/shipments" className="bg-white border border-[#E2E8ED] hover:border-[#168C85] rounded-xl p-4 shadow-card transition-colors">
+            <div className="flex items-center justify-between text-xs font-bold text-[#14283D]">
+              <span className="flex items-center gap-1.5"><Ship className="w-4 h-4 text-[#168C85]" /> Shipments</span>
+              <span className="font-mono text-[11px] text-[#D69B36]">{commandCenter.shipments.delayed} delayed</span>
+            </div>
+            <p className="mt-2 text-xs text-[#738091]">
+              {commandCenter.shipments.total_shipments} total · {commandCenter.shipments.in_transit} in transit · {commandCenter.shipments.delivered} delivered
+            </p>
+          </Link>
+
+          <Link href="/app/operations" className="bg-white border border-[#E2E8ED] hover:border-[#168C85] rounded-xl p-4 shadow-card transition-colors">
+            <div className="flex items-center justify-between text-xs font-bold text-[#14283D]">
+              <span className="flex items-center gap-1.5"><ShieldAlert className="w-4 h-4 text-[#C84F55]" /> Risk &amp; Approvals</span>
+              <span className="font-mono text-[11px] text-[#14283D]">{commandCenter.risk_and_actions.pending_approvals} approvals</span>
+            </div>
+            <p className="mt-2 text-xs text-[#738091]">
+              {commandCenter.risk_and_actions.open_risk_alerts} open risk alerts · {commandCenter.risk_and_actions.open_operational_tasks} ops tasks
+            </p>
+          </Link>
+
+          <Link href="/app/musafir" className="bg-[#090909] text-white rounded-xl p-4 shadow-card flex items-center gap-3 hover:bg-[#123B58] transition-colors">
+            <img src="/assets/musafir-avatar.jpg" alt="MUSAFIR AI" className="w-10 h-10 rounded-full object-cover object-top border border-[#3B82F6] shrink-0" />
+            <div>
+              <p className="text-xs font-bold flex items-center gap-1.5"><Mic className="w-3.5 h-3.5 text-[#3B82F6]" /> Ask MUSAFIR AI</p>
+              <p className="text-[11px] text-[#AAB5BE] mt-0.5">Query shipments, invoices, profit &amp; tasks in EN/HI/GU</p>
+            </div>
+          </Link>
         </div>
       )}
 

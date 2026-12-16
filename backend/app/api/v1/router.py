@@ -6,11 +6,17 @@ from app.api.v1 import (
     auth,
     collaboration,
     copilot,
+    counterparties,
     demo,
     discrepancies,
     documents,
+    finance,
+    logistics,
+    musafir,
+    operations,
     organisations,
     reports,
+    trade_intel,
     transactions,
     verification,
 )
@@ -28,3 +34,9 @@ api_router.include_router(analytics.router)
 api_router.include_router(collaboration.router)
 api_router.include_router(admin.router)
 api_router.include_router(demo.router)
+api_router.include_router(trade_intel.router)
+api_router.include_router(counterparties.router)
+api_router.include_router(logistics.router)
+api_router.include_router(finance.router)
+api_router.include_router(operations.router)
+api_router.include_router(musafir.router)

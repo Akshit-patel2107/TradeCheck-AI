@@ -43,6 +43,24 @@ ALTER TABLE compliance_checks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE counterparties ENABLE ROW LEVEL SECURITY;
+ALTER TABLE counterparty_quotes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE product_catalog ENABLE ROW LEVEL SECURITY;
+ALTER TABLE market_research_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE trade_opportunities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shipments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shipment_milestones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE receivable_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payment_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE currency_rates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transaction_costs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE operational_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE approval_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE risk_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE insurance_policies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE insurance_claims ENABLE ROW LEVEL SECURITY;
+ALTER TABLE musafir_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE musafir_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE usage_records ENABLE ROW LEVEL SECURITY;
 
@@ -95,7 +113,25 @@ BEGIN
     'comments',
     'notifications',
     'audit_logs',
-    'usage_records'
+    'usage_records',
+    'counterparties',
+    'counterparty_quotes',
+    'product_catalog',
+    'market_research_notes',
+    'trade_opportunities',
+    'shipments',
+    'shipment_milestones',
+    'receivable_invoices',
+    'payment_records',
+    'currency_rates',
+    'transaction_costs',
+    'operational_tasks',
+    'approval_requests',
+    'risk_alerts',
+    'insurance_policies',
+    'insurance_claims',
+    'musafir_conversations',
+    'musafir_messages'
   ]
   LOOP
     EXECUTE format('CREATE POLICY "org_members_select_%I" ON %I FOR SELECT TO authenticated USING (public.is_org_member(organisation_id));', tbl, tbl);

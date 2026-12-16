@@ -19,6 +19,8 @@ ROLES = (
     "org_owner",
     "org_admin",
     "compliance_manager",
+    "finance_manager",
+    "logistics_coordinator",
     "doc_executive",
     "viewer",
 )
@@ -28,27 +30,37 @@ ROLE_PERMISSIONS: Dict[str, set[str]] = {
         "org:manage", "team:manage", "transaction:write", "transaction:read", "transaction:delete",
         "document:upload", "document:delete", "field:correct", "verification:run",
         "discrepancy:resolve", "report:generate", "compliance:manage_rules", "admin:access",
+        "finance:write", "logistics:write", "counterparty:write", "risk:write", "approval:decide", "musafir:use",
     },
     "org_owner": {
         "org:manage", "team:manage", "transaction:write", "transaction:read", "transaction:delete",
         "document:upload", "document:delete", "field:correct", "verification:run",
         "discrepancy:resolve", "report:generate",
+        "finance:write", "logistics:write", "counterparty:write", "risk:write", "approval:decide", "musafir:use",
     },
     "org_admin": {
         "org:manage", "team:manage", "transaction:write", "transaction:read", "transaction:delete",
         "document:upload", "document:delete", "field:correct", "verification:run",
         "discrepancy:resolve", "report:generate",
+        "finance:write", "logistics:write", "counterparty:write", "risk:write", "approval:decide", "musafir:use",
     },
     "compliance_manager": {
         "transaction:write", "transaction:read", "document:upload",
         "field:correct", "verification:run", "discrepancy:resolve", "report:generate",
+        "counterparty:write", "risk:write", "approval:decide", "musafir:use",
+    },
+    "finance_manager": {
+        "transaction:read", "report:generate", "finance:write", "approval:decide", "musafir:use",
+    },
+    "logistics_coordinator": {
+        "transaction:write", "transaction:read", "document:upload", "logistics:write", "musafir:use",
     },
     "doc_executive": {
         "transaction:write", "transaction:read", "document:upload",
-        "field:correct", "verification:run", "report:generate",
+        "field:correct", "verification:run", "report:generate", "counterparty:write", "musafir:use",
     },
     "viewer": {
-        "transaction:read",
+        "transaction:read", "musafir:read",
     },
 }
 

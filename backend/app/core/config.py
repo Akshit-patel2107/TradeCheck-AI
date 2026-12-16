@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     TESSERACT_CMD: str = ""
     OCR_DPI: int = 250
 
+    # Modular Voice, Logistics & FX Adapters (never exposed to client)
+    ELEVENLABS_API_KEY: str = ""
+    ELEVENLABS_VOICE_ID: str = ""
+    OPENAI_TTS_MODEL: str = "tts-1-hd"
+    OPENAI_TTS_VOICE: str = "onyx"
+    EXCHANGE_RATE_API_URL: str = ""
+    CARRIER_TRACKING_API_URL: str = ""
+    CARRIER_TRACKING_API_KEY: str = ""
+
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""

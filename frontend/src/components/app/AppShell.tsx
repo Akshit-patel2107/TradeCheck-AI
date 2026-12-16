@@ -8,22 +8,26 @@ import {
   BarChart3,
   Bell,
   Building2,
-  CheckCircle2,
-  ChevronDown,
+  ClipboardList,
+  Coins,
   FileCheck2,
   FileText,
   FolderKanban,
+  Globe2,
   HelpCircle,
   Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
+  Mic,
   Plus,
   Scale,
   Search,
   Settings,
   ShieldAlert,
+  Ship,
   Sliders,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -41,12 +45,18 @@ interface NotificationItem {
 }
 
 const NAV_ITEMS = [
-  { label: "Overview", href: "/app", icon: LayoutDashboard },
+  { label: "Command Centre", href: "/app", icon: LayoutDashboard },
+  { label: "MUSAFIR AI Voice", href: "/app/musafir", icon: Mic },
+  { label: "Trade & HS Intel", href: "/app/intelligence", icon: Globe2 },
+  { label: "Buyers & Suppliers", href: "/app/counterparties", icon: UserCheck },
   { label: "Transactions", href: "/app/transactions", icon: FolderKanban },
   { label: "Documents", href: "/app/documents", icon: FileText },
   { label: "Verification", href: "/app/verification", icon: ShieldAlert },
   { label: "LC Intelligence", href: "/app/lc", icon: Landmark },
   { label: "Compliance", href: "/app/compliance", icon: Scale },
+  { label: "Shipments", href: "/app/shipments", icon: Ship },
+  { label: "Finance & Profit", href: "/app/finance", icon: Coins },
+  { label: "Risk, Claims & Tasks", href: "/app/operations", icon: ClipboardList },
   { label: "Reports", href: "/app/reports", icon: FileCheck2 },
   { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
   { label: "Team", href: "/app/team", icon: Users },
@@ -372,7 +382,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </form>
           </div>
         )}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 max-w-[1440px] w-full mx-auto">
           {!user.email_verified && (
             <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#D69B36]/12 border border-[#D69B36]/35 flex flex-wrap items-center justify-between gap-2 text-xs text-[#8A5B0C]">
               <span>Your work email ({user.email}) is not verified yet.</span>
@@ -384,6 +394,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      {/* Floating MUSAFIR AI Assistant Entry Point (Workspace Only) */}
+      {pathname !== "/app/musafir" && (
+        <Link
+          href="/app/musafir"
+          title="Open MUSAFIR AI Voice & Trade Companion"
+          className="fixed bottom-5 right-5 z-40 group flex items-center gap-2.5 bg-[#090909] hover:bg-[#123B58] text-white pl-1.5 pr-4 py-1.5 rounded-full shadow-lg border border-white/15 transition-all"
+        >
+          <img
+            src="/assets/musafir-avatar.jpg"
+            alt="MUSAFIR AI"
+            className="w-9 h-9 rounded-full object-cover object-top border border-[#3B82F6]"
+          />
+          <div className="text-left">
+            <p className="text-[11px] font-bold leading-none">MUSAFIR AI</p>
+            <p className="text-[10px] text-[#AAB5BE] mt-0.5">Voice · EN / HI / GU</p>
+          </div>
+        </Link>
+      )}
 
       {/* Create Organisation Modal */}
       {newOrgModal && (
