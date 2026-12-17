@@ -19,6 +19,7 @@ import {
   Send,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Upload,
   Volume2,
@@ -31,6 +32,12 @@ import {
   type WorkspacePulseData,
 } from "@/components/musafir/IntelligenceDrawerPanel";
 import { VoiceAssistantStage } from "@/components/musafir/VoiceAssistantStage";
+import { GeminiSettingsModal } from "@/components/app/GeminiSettingsModal";
+import {
+  runOptionalGeminiEnrichment,
+  type GeminiEnrichResponse,
+  type InsightLang,
+} from "@/lib/geminiSettings";
 import { useTavusDailyAvatar } from "@/lib/useTavusDailyAvatar";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -163,6 +170,10 @@ export default function MusafirConsultantPage() {
   const [approvalStatusMap, setApprovalStatusMap] = useState<Record<string, string>>({});
   const [lastTtfaMs, setLastTtfaMs] = useState<number | null>(null);
   const [lastInterruptMs, setLastInterruptMs] = useState<number | null>(null);
+  const [geminiModalOpen, setGeminiModalOpen] = useState(false);
+  const [geminiByMsgId, setGeminiByMsgId] = useState<
+    Record<string, { loading: boolean; data?: GeminiEnrichResponse }>
+  >({});
 
   // Replaceable Avatar Adapter State
   const adapterRef = useRef<IAvatarProviderAdapter>(new VoiceOrbFallbackAdapter());
@@ -249,11 +260,36 @@ export default function MusafirConsultantPage() {
     }
   }, []);
 
+  const handleEnrichMessageWithGemini = async (msg: TurnMessage) => {
+    const langChoice: InsightLang =
+      language === "hi" || language === "hinglish"
+        ? "hi"
+        : language === "gu" || language === "gujlish"
+          ? "gu"
+          : "en";
+    setGeminiByMsgId((prev) => ({ ...prev, [msg.id]: { loading: true, data: prev[msg.id]?.data } }));
+    const res = await runOptionalGeminiEnrichment({
+      cacheId: `musafir_${msg.id}_${langChoice}`,
+      lang: langChoice,
+      systemInstruction:
+        "You are MUSAFIR, senior Indian EXIM trade-compliance and freight documentation consultant inside TradeCheck AI. Never contradict verified ledger checks. Give concrete next actions on LC clauses, ICEGATE/DGFT rules, and HS checks.",
+      prompt: `Provide deeper practical EXIM analysis, edge-case checks, and next steps building strictly on this TradeCheck MUSAFIR finding:\n\n"${msg.content}"`,
+      groundedContext: {
+        organisation: activeOrg?.name || "Active Workspace",
+        verification_status: msg.verification_status || "verified_workspace",
+        sources: msg.citations?.map((c) => (typeof c === "string" ? c : c.source)) || [],
+      },
+      fallbackMarkdown: `Verified Ledger Advisory (${activeOrg?.name || "Workspace"}):\n• Review the flagged clauses against Commercial Invoice, Packing List, and Bill of Lading before AD Bank / ICEGATE submission.\n• Open Transactions or LC Intelligence to verify unit-price, HS 8-digit classification, and port-of-discharge match.\n• Add a browser-local Gemini API key in Settings to generate live custom legal/compliance commentary.`,
+    });
+    setGeminiByMsgId((prev) => ({ ...prev, [msg.id]: { loading: false, data: res } }));
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setShowLangMenu(false);
         setShowSettingsMenu(false);
+        setGeminiModalOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1157,6 +1193,21 @@ export default function MusafirConsultantPage() {
                     {lastTtfaMs !== null && <div>Measured TTFA: {lastTtfaMs} ms</div>}
                     {lastInterruptMs !== null && <div>Measured Interrupt Stop: {lastInterruptMs} ms</div>}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSettingsMenu(false);
+                      setGeminiModalOpen(true);
+                    }}
+                    className="tc-btn w-full min-h-[40px] flex items-center justify-between gap-2 rounded-lg border border-[var(--tc-teal)]/35 bg-[var(--tc-teal-soft)] px-3 py-2 text-xs font-semibold text-[var(--tc-navy)] hover:border-[var(--tc-teal)]"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--tc-teal)]" />
+                      Optional Gemini API Key
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--tc-teal)]">Configure</span>
+                  </button>
                 </div>
               </div>
             </>
@@ -1240,7 +1291,7 @@ export default function MusafirConsultantPage() {
           <div
             aria-live="polite"
             aria-label="Conversation Transcript"
-            className="tc-card mt-3 flex min-h-[160px] lg:flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-5"
+            className="tc-card tc-scroll-contain mt-3 flex min-h-[160px] lg:flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-5"
           >
             {messages.length === 0 ? (
               <div className="my-auto flex flex-col items-center py-2 text-center">
@@ -1369,17 +1420,30 @@ export default function MusafirConsultantPage() {
                         </div>
                       )}
 
-                      {/* Footer Metadata: Replay Chip + Verification State + Source Pills */}
+                      {/* Footer Metadata: Replay Chip + Enrich with Gemini + Verification State + Source Pills */}
                       {!isUser && (
                         <div className="mt-3 space-y-2 border-t border-[var(--tc-border)] pt-2.5 text-[11px] text-[var(--tc-ink-muted)]">
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => handleReplayMessage(msg)}
-                              className="tc-chip inline-flex min-h-[32px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1 font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-blue)]"
+                              className="tc-chip tc-btn inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1 font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-blue)]"
                             >
                               <Volume2 className="h-3.5 w-3.5" />
                               Replay
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(geminiByMsgId[msg.id]?.loading)}
+                              onClick={() => void handleEnrichMessageWithGemini(msg)}
+                              className="tc-chip tc-btn inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--tc-teal)]/35 bg-[var(--tc-teal-soft)] px-3 py-1 font-semibold text-[var(--tc-navy)] hover:border-[var(--tc-teal)] disabled:opacity-60"
+                            >
+                              {geminiByMsgId[msg.id]?.loading ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--tc-teal)]" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5 text-[var(--tc-teal)]" />
+                              )}
+                              <span>{geminiByMsgId[msg.id]?.loading ? "Enriching..." : "Enrich with Gemini"}</span>
                             </button>
                             {msg.verification_status && (
                               <span className="tc-chip inline-flex min-h-[32px] items-center bg-[var(--tc-blue-soft)] border border-[var(--tc-blue)]/25 px-3 py-1 font-semibold text-[var(--tc-navy)]">
@@ -1395,6 +1459,39 @@ export default function MusafirConsultantPage() {
                               </span>
                             ))}
                           </div>
+                          {geminiByMsgId[msg.id]?.loading && (
+                            <div className="space-y-1.5 rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface)] p-3">
+                              <div className="tc-skeleton h-3 w-1/3 rounded" />
+                              <div className="tc-skeleton h-3 w-5/6 rounded" />
+                              <div className="tc-skeleton h-3 w-2/3 rounded" />
+                            </div>
+                          )}
+                          {!geminiByMsgId[msg.id]?.loading && geminiByMsgId[msg.id]?.data && (
+                            <div className="rounded-xl border border-[var(--tc-teal)]/25 bg-[var(--tc-surface)] p-3 text-xs text-[var(--tc-ink-body)] space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="tc-chip border border-[var(--tc-teal)]/30 bg-[var(--tc-teal-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--tc-teal)]">
+                                  {geminiByMsgId[msg.id]?.data?.sourceBadge}
+                                </span>
+                                {geminiByMsgId[msg.id]?.data?.errorNotice && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleEnrichMessageWithGemini(msg)}
+                                    className="text-[11px] font-semibold text-[var(--tc-teal)] hover:underline"
+                                  >
+                                    Retry Gemini
+                                  </button>
+                                )}
+                              </div>
+                              {geminiByMsgId[msg.id]?.data?.errorNotice && (
+                                <p className="text-[11px] text-[#78500D]">
+                                  {geminiByMsgId[msg.id]?.data?.errorNotice}
+                                </p>
+                              )}
+                              <p className="tc-indic-safe whitespace-pre-wrap break-words leading-relaxed">
+                                {geminiByMsgId[msg.id]?.data?.markdown}
+                              </p>
+                            </div>
+                          )}
                           {msg.uncertainty_note && (
                             <p className="text-[11px] italic text-[var(--tc-ink-muted)]">
                               Note: {msg.uncertainty_note}
@@ -1548,6 +1645,8 @@ export default function MusafirConsultantPage() {
           onCloseMobile={() => setShowIntelPanel(false)}
         />
       </div>
+
+      <GeminiSettingsModal open={geminiModalOpen} onClose={() => setGeminiModalOpen(false)} />
     </div>
   );
 }

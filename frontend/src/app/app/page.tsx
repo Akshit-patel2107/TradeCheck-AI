@@ -93,7 +93,7 @@ function SemicircleComplianceGauge({ score }: { score: number }) {
         <path
           d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
           fill="none"
-          stroke="#E8EEF3"
+          stroke="#E4DFD3"
           strokeWidth="12"
           strokeLinecap="round"
         />
@@ -111,7 +111,7 @@ function SemicircleComplianceGauge({ score }: { score: number }) {
           cx={dotX}
           cy={dotY}
           r="6"
-          fill="#FFFFFF"
+          fill="#FCFBF7"
           stroke="var(--tc-amber)"
           strokeWidth="3"
           style={{ transition: "all 650ms cubic-bezier(0.16, 1, 0.3, 1)" }}
@@ -252,9 +252,9 @@ export default function DashboardOverviewPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Hero Card (8 cols) */}
         <div
-          className="lg:col-span-8 relative flex flex-col justify-between overflow-hidden rounded-[20px] p-6 pb-16 sm:p-7 sm:pb-14 text-white shadow-[0_14px_34px_-10px_rgba(10,26,58,0.35)]"
+          className="lg:col-span-8 relative flex flex-col justify-between overflow-hidden rounded-[20px] p-6 pb-16 sm:p-7 sm:pb-14 text-white shadow-[0_14px_34px_-10px_rgba(15,29,51,0.34)]"
           style={{
-            background: "linear-gradient(125deg, var(--tc-navy) 0%, #11385A 54%, var(--tc-teal) 100%)",
+            background: "linear-gradient(125deg, #0F1D33 0%, #14233C 56%, #0D9488 100%)",
           }}
         >
           <div className="relative z-10 flex flex-col justify-between h-full gap-6 sm:flex-row sm:items-center">
@@ -328,9 +328,9 @@ export default function DashboardOverviewPage() {
 
         {/* Side Highlight Card with Semicircular Gauge (4 cols) */}
         <div
-          className="lg:col-span-4 rounded-[20px] border border-[var(--tc-border)] p-6 flex h-full flex-col justify-between gap-4 shadow-[0_8px_24px_rgba(10,26,58,0.06)]"
+          className="lg:col-span-4 rounded-[20px] border border-[var(--tc-cream-strong)] p-6 flex h-full flex-col justify-between gap-4 shadow-[0_8px_24px_rgba(15,29,51,0.05)]"
           style={{
-            background: "linear-gradient(155deg, #FFFFFF 0%, #FFFBF2 65%, #FFF6E5 100%)",
+            background: "linear-gradient(155deg, #FCFBF7 0%, #FBF3DF 60%, #F5E7C4 100%)",
           }}
         >
           <div className="flex items-start justify-between gap-3">
@@ -340,7 +340,7 @@ export default function DashboardOverviewPage() {
                 <span className="text-[38px] sm:text-[40px] font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
                   <CountUpNumber value={readinessScore} suffix="%" />
                 </span>
-                <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#8A5B0C] tabular-nums">
+                <span className="tc-chip bg-[#FCFBF7]/85 border border-[var(--tc-amber)]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#78500D] tabular-nums">
                   {verificationsDone}/{totalTx}
                 </span>
               </div>
@@ -439,7 +439,7 @@ export default function DashboardOverviewPage() {
               </span>
               <span className="truncate">Finance &amp; Recovery</span>
             </span>
-            <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[#9F2D34] tabular-nums">
+            <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tc-red)] tabular-nums">
               {commandCenter?.finance?.overdue_invoices ?? 0} overdue
             </span>
           </div>
@@ -465,7 +465,7 @@ export default function DashboardOverviewPage() {
               </span>
               <span className="truncate">Shipments</span>
             </span>
-            <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5B0C] tabular-nums">
+            <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D] tabular-nums">
               {shipDelayed} delayed
             </span>
           </div>
@@ -503,7 +503,7 @@ export default function DashboardOverviewPage() {
               </span>
               <span className="truncate">Risk &amp; Approvals</span>
             </span>
-            <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5B0C] tabular-nums">
+            <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D] tabular-nums">
               {commandCenter?.risk_and_actions?.pending_approvals ?? 0} pending
             </span>
           </div>
@@ -537,22 +537,23 @@ export default function DashboardOverviewPage() {
                 <AreaChart data={analytics.monthly_trends} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <defs>
                     <linearGradient id="tcDocsFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#168C85" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#168C85" stopOpacity={0.0} />
+                      <stop offset="5%" stopColor="#0D9488" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#0D9488" stopOpacity={0.0} />
                     </linearGradient>
                     <linearGradient id="tcFindingsFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#C84F55" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#C84F55" stopOpacity={0.0} />
+                      <stop offset="5%" stopColor="#B91C1C" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#B91C1C" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8ED" vertical={false} />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#738091" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "#738091" }} allowDecimals={false} axisLine={false} tickLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#D6D1C4" strokeOpacity={0.5} vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6C6961" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "#6C6961" }} allowDecimals={false} axisLine={false} tickLine={false} />
                   <Tooltip
                     contentStyle={{
                       borderRadius: 14,
-                      border: "1px solid #E2E8ED",
-                      boxShadow: "0 8px 24px rgba(10,26,58,0.08)",
+                      background: "#FCFBF7",
+                      border: "1px solid rgba(15,29,51,0.1)",
+                      boxShadow: "0 8px 24px rgba(15,29,51,0.08)",
                       fontSize: 12,
                     }}
                   />
@@ -561,7 +562,7 @@ export default function DashboardOverviewPage() {
                     type="monotone"
                     dataKey="documents"
                     name="Documents Processed"
-                    stroke="#168C85"
+                    stroke="#0D9488"
                     strokeWidth={2.2}
                     fillOpacity={1}
                     fill="url(#tcDocsFill)"
@@ -570,7 +571,7 @@ export default function DashboardOverviewPage() {
                     type="monotone"
                     dataKey="findings"
                     name="Findings Flagged"
-                    stroke="#C84F55"
+                    stroke="#B91C1C"
                     strokeWidth={2}
                     fillOpacity={1}
                     fill="url(#tcFindingsFill)"
@@ -589,8 +590,8 @@ export default function DashboardOverviewPage() {
         <div className="md:col-span-2 lg:col-span-1 flex flex-col gap-5">
           <Link
             href="/app/musafir"
-            className="tc-card tc-card-lift p-6 text-white flex items-center justify-between gap-4 border-none"
-            style={{ background: "linear-gradient(135deg, var(--tc-navy) 0%, var(--tc-navy-deep) 100%)" }}
+            className="tc-card tc-card-lift p-6 text-white flex items-center justify-between gap-4 border border-white/10"
+            style={{ background: "linear-gradient(135deg, #0F1D33 0%, #14233C 100%)" }}
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--tc-teal)] text-white shrink-0">
@@ -609,7 +610,7 @@ export default function DashboardOverviewPage() {
           </Link>
 
           <SurfaceCard title="Recent Audit Activity" className="flex-1">
-            <div className="space-y-2.5 max-h-40 overflow-y-auto pr-1">
+            <div className="tc-scroll-contain space-y-2.5 max-h-40 overflow-y-auto pr-1">
               {(analytics?.recent_activity || []).length === 0 ? (
                 <p className="py-4 text-center text-xs text-[var(--tc-ink-muted)]">No recorded events yet.</p>
               ) : (
@@ -651,7 +652,7 @@ export default function DashboardOverviewPage() {
               </p>
             </div>
           </div>
-          <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-1 text-[11px] font-semibold text-[#9F2D34]">
+          <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-1 text-[11px] font-semibold text-[var(--tc-red)]">
             {criticalCount > 0 ? "Action Needed" : "Clear"}
           </span>
         </Link>
@@ -677,7 +678,7 @@ export default function DashboardOverviewPage() {
 
         <Link href="/app/documents" className="tc-card tc-card-lift h-full p-5 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--tc-amber-soft)] text-[#8A5B0C]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--tc-amber-soft)] text-[#78500D]">
               <AlertTriangle className="h-5 w-5" />
             </span>
             <div className="min-w-0">
@@ -689,7 +690,7 @@ export default function DashboardOverviewPage() {
               </p>
             </div>
           </div>
-          <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 px-2.5 py-1 text-[11px] font-semibold text-[#8A5B0C]">
+          <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 px-2.5 py-1 text-[11px] font-semibold text-[#78500D]">
             {docsReview > 0 ? "Review" : "Clear"}
           </span>
         </Link>

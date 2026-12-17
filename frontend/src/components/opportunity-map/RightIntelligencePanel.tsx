@@ -38,6 +38,11 @@ import {
   YAxis,
 } from "recharts";
 import { API_BASE, apiFetch } from "@/lib/api";
+import {
+  runOptionalGeminiEnrichment,
+  type GeminiEnrichResponse,
+  type InsightLang,
+} from "@/lib/geminiSettings";
 import type {
   CountryDetailPayload,
   IntelligenceTabId,
@@ -90,12 +95,15 @@ export function RightIntelligencePanel({
   onToggleAlert,
 }: RightIntelligencePanelProps) {
   const isDark = theme === "dark";
-  const [snap, setSnap] = useState<"peek" | "half" | "full">("half");
+  const [snap, setSnap] = useState<"peek" | "half" | "full">("peek");
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [logSort, setLogSort] = useState<"cost" | "speed">("cost");
   const [buyerVerifiedOnly, setBuyerVerifiedOnly] = useState(false);
   const [newsImpactFilter, setNewsImpactFilter] = useState<"all" | "green" | "amber" | "red">("all");
   const [exportingChecklist, setExportingChecklist] = useState(false);
+  const [insightLang, setInsightLang] = useState<InsightLang>("en");
+  const [geminiInsightLoading, setGeminiInsightLoading] = useState(false);
+  const [geminiInsight, setGeminiInsight] = useState<GeminiEnrichResponse | null>(null);
 
   // Landed Cost interactive state synced cleanly from backend defaults
   const [incoterm, setIncoterm] = useState<"EXW" | "FOB" | "CIF" | "DDP">("CIF");
@@ -118,7 +126,32 @@ export function RightIntelligencePanel({
     setSellingPrice(Number(d.selling_price_usd ?? 50000));
     setLiveCost(detail.cost_profit.calculated);
     setCheckedIds({});
+    setGeminiInsight(null);
   }, [detail?.iso3, detail?.product?.id]);
+
+  const handleRunGeminiDeepInsight = async (langOverride?: InsightLang) => {
+    if (!detail) return;
+    const targetLang = langOverride || insightLang;
+    setGeminiInsightLoading(true);
+    const res = await runOptionalGeminiEnrichment({
+      cacheId: `oppmap_${detail.product.id}_${detail.origin.iso3}_${detail.iso3}`,
+      lang: targetLang,
+      systemInstruction:
+        "You are TradeCheck AI's Senior Global EXIM Strategist. Analyze this exact bilateral corridor strictly using the supplied metrics. Do not invent figures; provide actionable entry strategy, tariff/compliance bottlenecks, and margin protection tips.",
+      prompt: `Generate a structured Deep Trade Insight for exporting ${detail.product.name} (${detail.product.hs_code}) from ${detail.origin.name} to ${detail.name}. Include 1) Demand & Supply Gap thesis, 2) Duty & Compliance gate checks, 3) Landed Margin & Freight lever.`,
+      groundedContext: {
+        corridor: `${detail.origin.iso3} -> ${detail.iso3}`,
+        product: detail.product,
+        score: detail.score_bundle?.score,
+        confidence_pct: detail.score_bundle?.confidence,
+        mini_stats: detail.overview?.mini_stats,
+        summary_bullets: detail.overview?.bullets,
+      },
+      fallbackMarkdown: `Verified Ledger Deep Brief — ${detail.product.name} (${detail.origin.name} -> ${detail.name}):\n• Demand & Gap: Annual import market $${detail.overview?.mini_stats?.annual_demand_usd_m ?? 0}M (${(detail.overview?.mini_stats?.supply_gap_class || "normal").replace(/_/g, " ")}).\n• Tariff Gate: Effective duty ${detail.overview?.mini_stats?.effective_duty_pct ?? 0}% with estimated corridor margin ${detail.overview?.mini_stats?.estimated_margin_pct ?? 0}%.\n• Action: Open "Tariffs & Rules" to export the HS compliance checklist, and add a browser-local Gemini API key in Configuration to enrich with live Gemini Pro/Flash commentary.`,
+    });
+    setGeminiInsight(res);
+    setGeminiInsightLoading(false);
+  };
 
   // Live backend recalculation on slider / incoterm changes
   useEffect(() => {
@@ -161,12 +194,12 @@ export function RightIntelligencePanel({
   }, [incoterm, tariffSlider, freightIdx, fxRate, volumeUnits, sellingPrice, detail]);
 
   const panelCls = isDark
-    ? "bg-[#0B1526]/86 border-white/14 text-white shadow-[0_18px_46px_rgba(0,0,0,0.55)]"
-    : "bg-white/90 border-white/85 text-[var(--tc-ink)] shadow-[0_18px_46px_-10px_rgba(10,26,58,0.20)]";
+    ? "bg-[#14233C] border-white/12 text-white shadow-[0_16px_38px_rgba(0,0,0,0.45)]"
+    : "bg-[#FCFBF7] border-[rgba(15,29,51,0.08)] text-[var(--tc-ink)] shadow-[0_8px_24px_rgba(15,29,51,0.05)]";
   const subCls = isDark
     ? "bg-white/6 border-white/12"
-    : "bg-[var(--tc-surface-subtle)] border-[var(--tc-border)]";
-  const mutedCls = isDark ? "text-white/60" : "text-[var(--tc-ink-muted)]";
+    : "bg-[#F7F4EC] border-[rgba(15,29,51,0.08)]";
+  const mutedCls = isDark ? "text-white/65" : "text-[var(--tc-ink-muted)]";
 
   const exportChecklistPdf = async () => {
     if (!detail?.tariffs_rules) return;
@@ -309,7 +342,7 @@ export function RightIntelligencePanel({
         </div>
 
         {/* 10 Horizontally Scrollable Tabs */}
-        <nav aria-label="Country Intelligence Sections" className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+        <nav aria-label="Country Intelligence Sections" className="tc-scroll-contain mt-3 flex gap-1.5 overflow-x-auto pb-1">
           {TABS.map((t) => {
             const active = activeTab === t.id;
             return (
@@ -317,12 +350,12 @@ export function RightIntelligencePanel({
                 key={t.id}
                 type="button"
                 onClick={() => onChangeTab(t.id)}
-                className={`tc-chip px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                className={`tc-chip tc-btn px-3 py-1.5 text-[11px] font-semibold transition-colors ${
                   active
-                    ? "bg-[var(--tc-navy)] text-white shadow-sm"
+                    ? "bg-[#0F1D33] text-white shadow-sm"
                     : isDark
                       ? "bg-white/8 text-white/75 hover:bg-white/15"
-                      : "bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
+                      : "bg-[#F7F4EC] border border-[rgba(15,29,51,0.08)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
                 }`}
               >
                 {t.label}
@@ -333,7 +366,7 @@ export function RightIntelligencePanel({
       </div>
 
       {/* Scrollable Active Tab Content */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+      <div className="tc-scroll-contain min-h-0 flex-1 overflow-y-auto p-4 space-y-4 text-xs">
         {detail.limited_data ? (
           <div className="rounded-2xl border border-[var(--tc-amber)]/40 bg-[var(--tc-amber-soft)] p-4 text-[#8A5B0C] space-y-2">
             <div className="flex items-center gap-2 font-semibold">
@@ -362,17 +395,97 @@ export function RightIntelligencePanel({
                     {detail.overview.bullets.map((b, i) => (
                       <li key={i} className="flex items-start gap-2">
                         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#14B8A6]" />
-                        <span>{b}</span>
+                        <span className="min-w-0 break-words">{b}</span>
                       </li>
                     ))}
                   </ul>
+                </div>
+
+                {/* Non-blocking Deep Insight / Enrich with Gemini */}
+                <div className={`rounded-2xl border p-3.5 space-y-2.5 ${subCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" />
+                      <span className="font-semibold">Deep Insight / Enrich with Gemini</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(["en", "hi", "gu"] as InsightLang[]).map((l) => (
+                        <button
+                          key={l}
+                          type="button"
+                          onClick={() => {
+                            setInsightLang(l);
+                            if (geminiInsight) void handleRunGeminiDeepInsight(l);
+                          }}
+                          className={`tc-chip px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                            insightLang === l
+                              ? "bg-[#0F1D33] text-white"
+                              : isDark
+                                ? "bg-white/10 text-white/75"
+                                : "bg-[#FCFBF7] border border-[rgba(15,29,51,0.1)] text-[var(--tc-ink-muted)]"
+                          }`}
+                        >
+                          {l}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={geminiInsightLoading}
+                        onClick={() => void handleRunGeminiDeepInsight()}
+                        className="tc-chip tc-btn ml-1 inline-flex items-center gap-1 bg-[#0D9488] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#0B7D73] disabled:opacity-60"
+                      >
+                        {geminiInsightLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                        {geminiInsightLoading ? "Enriching..." : geminiInsight ? "Refresh" : "Enrich"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {geminiInsightLoading && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="tc-skeleton h-3 w-2/5 rounded" />
+                      <div className="tc-skeleton h-3 w-5/6 rounded" />
+                      <div className="tc-skeleton h-3 w-3/4 rounded" />
+                    </div>
+                  )}
+
+                  {!geminiInsightLoading && geminiInsight && (
+                    <div className="space-y-1.5 pt-0.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`tc-chip px-2 py-0.5 text-[10px] font-semibold ${
+                            geminiInsight.sourceBadge === "Gemini Enriched"
+                              ? "bg-[#14B8A6]/18 text-[#0D9488]"
+                              : "bg-[#FBF3DF] text-[#78500D]"
+                          }`}
+                        >
+                          {geminiInsight.sourceBadge} · {geminiInsight.modelUsed}
+                          {geminiInsight.cached ? " (cached)" : ""}
+                        </span>
+                        {geminiInsight.errorNotice && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRunGeminiDeepInsight()}
+                            className="text-[10px] font-semibold text-[#0D9488] hover:underline"
+                          >
+                            Retry
+                          </button>
+                        )}
+                      </div>
+                      {geminiInsight.errorNotice && (
+                        <p className="text-[10px] text-[#78500D]">{geminiInsight.errorNotice}</p>
+                      )}
+                      <p className="tc-indic-safe whitespace-pre-wrap break-words leading-relaxed">
+                        {geminiInsight.markdown}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* 6 Mini Stat Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {[
                     { k: "Import Demand", v: `$${detail.overview.mini_stats.annual_demand_usd_m}M`, src: "UN Comtrade" },
-                    { k: "Supply Gap", v: detail.overview.mini_stats.supply_gap_class, src: "UN Comtrade" },
+                    { k: "Supply Gap", v: (detail.overview.mini_stats.supply_gap_class || "Normal").replace(/_/g, " "), src: "UN Comtrade" },
                     { k: "Eff. Duty", v: `${detail.overview.mini_stats.effective_duty_pct}%`, src: "WTO / FTA" },
                     { k: "Freight Est.", v: `$${detail.overview.mini_stats.freight_range_usd?.[0]}–$${detail.overview.mini_stats.freight_range_usd?.[1]}`, src: "Estimate" },
                     { k: "Est. Margin", v: `${detail.overview.mini_stats.estimated_margin_pct}%`, src: "Calculator" },
@@ -380,7 +493,7 @@ export function RightIntelligencePanel({
                   ].map((st) => (
                     <div key={st.k} className={`rounded-xl border p-2.5 ${subCls}`}>
                       <p className={`text-[10px] ${mutedCls}`}>{st.k}</p>
-                      <p className="mt-0.5 truncate font-mono text-xs font-semibold tabular-nums">{st.v}</p>
+                      <p className="mt-0.5 break-words leading-tight capitalize font-mono text-xs font-semibold tabular-nums" title={st.v}>{st.v}</p>
                       <p className={`text-[9px] font-mono ${mutedCls}`}>{st.src}</p>
                     </div>
                   ))}
@@ -485,12 +598,12 @@ export function RightIntelligencePanel({
 
                 <div className={`rounded-xl border p-3 ${subCls}`}>
                   <p className="font-semibold">Seasonality &amp; Demand Drivers</p>
-                  <p className={`mt-1 ${mutedCls}`}>{detail.demand.seasonality_pattern}</p>
-                  <ul className="mt-2 space-y-1">
+                  <p className={`mt-1 break-words leading-relaxed ${mutedCls}`}>{detail.demand.seasonality_pattern}</p>
+                  <ul className="mt-2 space-y-1.5">
                     {detail.demand.demand_drivers.map((dr) => (
                       <li key={dr} className="flex items-start gap-1.5">
-                        <TrendingUp className="mt-0.5 h-3 w-3 shrink-0 text-[#14B8A6]" />
-                        <span>{dr}</span>
+                        <TrendingUp className="mt-0.5 h-3 w-3 shrink-0 text-[#0D9488]" />
+                        <span className="min-w-0 break-words leading-relaxed">{dr}</span>
                       </li>
                     ))}
                   </ul>
@@ -500,7 +613,10 @@ export function RightIntelligencePanel({
                   <p className={`mb-1.5 text-[11px] font-semibold ${mutedCls}`}>Adjacent Product Demand</p>
                   <div className="flex flex-wrap gap-1.5">
                     {detail.demand.adjacent_products.map((adj) => (
-                      <span key={adj} className={`tc-chip border px-2.5 py-1 text-[10px] font-mono ${subCls}`}>
+                      <span
+                        key={adj}
+                        className={`rounded-[10px] border px-2.5 py-1 text-[10px] font-mono whitespace-normal break-words ${subCls}`}
+                      >
                         {adj}
                       </span>
                     ))}
@@ -1000,13 +1116,13 @@ export function RightIntelligencePanel({
 
   return (
     <>
-      {/* Desktop Right Floating Glass Panel */}
+      {/* Desktop Right Bento Intelligence Panel */}
       <aside
         aria-label="Country Intelligence Contextual Panel"
-        className="pointer-events-none hidden lg:flex w-[420px] xl:w-[460px] shrink-0 flex-col py-3 pr-3 z-20"
+        className="hidden lg:flex w-[396px] xl:w-[436px] h-full min-h-0 shrink-0 flex-col z-20"
       >
         <div
-          className={`pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border backdrop-blur-xl ${panelCls}`}
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border ${panelCls}`}
         >
           {contentBody}
         </div>
@@ -1016,8 +1132,8 @@ export function RightIntelligencePanel({
       {(detail || loading) && (
         <aside
           aria-label="Mobile Country Intelligence Sheet"
-          className={`lg:hidden fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-[24px] border-t backdrop-blur-xl transition-all duration-200 ${panelCls} ${
-            snap === "peek" ? "h-[160px]" : snap === "half" ? "h-[54dvh]" : "h-[88dvh]"
+          className={`lg:hidden fixed inset-x-0 bottom-0 z-[45] flex flex-col rounded-t-[24px] border-t shadow-2xl transition-all duration-200 ${panelCls} ${
+            snap === "peek" ? "h-[144px]" : snap === "half" ? "h-[56dvh]" : "h-[86dvh]"
           }`}
         >
           <div className="flex shrink-0 items-center justify-center gap-3 pt-2 pb-1">

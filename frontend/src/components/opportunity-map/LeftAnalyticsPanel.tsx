@@ -63,12 +63,12 @@ export function LeftAnalyticsPanel({
 }: LeftAnalyticsPanelProps) {
   const isDark = theme === "dark";
   const panelCls = isDark
-    ? "bg-[#0B1526]/80 border-white/12 text-white shadow-[0_18px_42px_rgba(0,0,0,0.48)]"
-    : "bg-white/84 border-white/80 text-[var(--tc-ink)] shadow-[0_16px_42px_-12px_rgba(10,26,58,0.16)]";
+    ? "bg-[#14233C] border-white/12 text-white shadow-[0_16px_38px_rgba(0,0,0,0.45)]"
+    : "bg-[#FCFBF7] border-[rgba(15,29,51,0.08)] text-[var(--tc-ink)] shadow-[0_8px_24px_rgba(15,29,51,0.05)]";
   const subCardCls = isDark
-    ? "bg-white/5 border-white/10"
-    : "bg-[var(--tc-surface-subtle)]/90 border-[var(--tc-border)]";
-  const mutedCls = isDark ? "text-white/60" : "text-[var(--tc-ink-muted)]";
+    ? "bg-white/6 border-white/10"
+    : "bg-[#F7F4EC] border-[rgba(15,29,51,0.08)]";
+  const mutedCls = isDark ? "text-white/65" : "text-[var(--tc-ink-muted)]";
 
   const kpis = overview?.kpis;
   const top10 = overview?.top_10 || [];
@@ -83,11 +83,11 @@ export function LeftAnalyticsPanel({
   return (
     <aside
       aria-label="Opportunity KPIs and Top Ranked Markets"
-      className="pointer-events-none hidden lg:flex w-[328px] xl:w-[348px] shrink-0 flex-col justify-between gap-3 py-3 pl-3 z-20"
+      className="hidden lg:flex w-[312px] xl:w-[332px] h-full min-h-0 shrink-0 flex-col justify-between gap-3 z-20"
     >
-      {/* Top KPI + Sparklines + Ranked Top 10 Glass Panel */}
+      {/* Top KPI + Sparklines + Ranked Top 10 Bento Panel */}
       <div
-        className={`pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border backdrop-blur-xl ${panelCls}`}
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border ${panelCls}`}
       >
         <div className="shrink-0 space-y-3 border-b border-current/10 p-4">
           <div className="flex items-center justify-between gap-2">
@@ -164,9 +164,9 @@ export function LeftAnalyticsPanel({
                       contentStyle={{
                         fontSize: 10,
                         borderRadius: 10,
-                        backgroundColor: isDark ? "#0F1D32" : "#FFFFFF",
-                        borderColor: isDark ? "#23395B" : "#E2E8ED",
-                        color: isDark ? "#FFFFFF" : "#14283D",
+                        backgroundColor: isDark ? "#0F1D33" : "#FCFBF7",
+                        borderColor: isDark ? "#23395B" : "rgba(15,29,51,0.1)",
+                        color: isDark ? "#FFFFFF" : "#0F1D33",
                       }}
                     />
                     <Area type="monotone" dataKey="opportunity_score" stroke="#14B8A6" strokeWidth={2} fill="url(#oppSpark)" />
@@ -176,8 +176,8 @@ export function LeftAnalyticsPanel({
             </div>
           )}
 
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {/* Filter Pills (Wrapped cleanly — zero horizontal cutoff) */}
+          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
             <Filter className={`h-3.5 w-3.5 shrink-0 ${mutedCls}`} />
             {FILTER_OPTIONS.map((f) => {
               const active = filterMode === f.id;
@@ -186,12 +186,12 @@ export function LeftAnalyticsPanel({
                   key={f.id}
                   type="button"
                   onClick={() => onChangeFilter(f.id)}
-                  className={`tc-chip px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                  className={`tc-chip tc-btn px-2.5 py-1 text-[10px] font-semibold transition-colors ${
                     active
-                      ? "bg-[#14B8A6] text-white"
+                      ? "bg-[#0F1D33] text-white"
                       : isDark
                         ? "bg-white/8 text-white/75 hover:bg-white/15"
-                        : "bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
+                        : "bg-[#F7F4EC] border border-[rgba(15,29,51,0.08)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
                   }`}
                 >
                   {f.label}
@@ -202,12 +202,12 @@ export function LeftAnalyticsPanel({
         </div>
 
         {/* Ranked Top 10 Destination Countries Table */}
-        <div className="flex items-center justify-between px-4 py-2 text-[10px] font-semibold uppercase tracking-wider border-b border-current/10">
+        <div className="flex shrink-0 items-center justify-between px-4 py-2 text-[10px] font-semibold uppercase tracking-wider border-b border-current/10">
           <span className={mutedCls}>Top {top10.length} Destinations</span>
           <span className={mutedCls}>Score · Duty</span>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-current/8 px-2 py-1" role="listbox" aria-label="Top ranked destination countries">
+        <div className="tc-scroll-contain min-h-0 flex-1 overflow-y-auto divide-y divide-current/8 px-2 py-1" role="listbox" aria-label="Top ranked destination countries">
           {loading && top10.length === 0 ? (
             <div className="space-y-2 p-2">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -249,8 +249,8 @@ export function LeftAnalyticsPanel({
                     </span>
                     <span className="text-lg leading-none shrink-0">{c.flag}</span>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold">{c.name}</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="truncate text-xs font-semibold" title={c.name}>{c.name}</span>
                         {c.has_genuine_gap && (
                           <span
                             title="Genuine Supply Gap"
@@ -295,9 +295,9 @@ export function LeftAnalyticsPanel({
         </div>
       </div>
 
-      {/* Bottom-Left User Profile Chip & Quick Actions (Ref 2 Light Glass) */}
+      {/* Bottom-Left User Profile Chip & Quick Actions */}
       <div
-        className={`pointer-events-auto flex items-center justify-between gap-2 rounded-[18px] border px-3 py-2.5 backdrop-blur-xl ${panelCls}`}
+        className={`flex shrink-0 items-center justify-between gap-2 rounded-[16px] border px-3 py-2.5 ${panelCls}`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[11px] font-semibold text-white">

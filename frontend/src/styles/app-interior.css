@@ -2,37 +2,43 @@
 @import url("https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&display=swap");
 
 [data-tc-app] {
-  /* Reused TradeCheck AI Theme Tokens (Single Source of Truth) */
-  --tc-navy: #0A1A3A;
-  --tc-navy-deep: #090909;
-  --tc-navy-700: #17306B;
-  --tc-navy-mid: #14283D;
+  /* Homepage-Derived Warm Eggshell + Deep Navy Bento Tokens (Single Source of Truth) */
+  --tc-navy: #0F1D33;
+  --tc-navy-deep: #0B1628;
+  --tc-navy-700: #14233C;
+  --tc-navy-mid: #1E3252;
 
-  --tc-teal: #168C85;
+  --tc-teal: #0D9488;
   --tc-teal-bright: #14B8A6;
-  --tc-teal-soft: #E8F4F0;
+  --tc-teal-soft: #E6F5F2;
 
   --tc-blue: #1769AA;
   --tc-blue-sky: #39A9C9;
   --tc-blue-soft: #EAF3FA;
 
-  --tc-red: #C84F55;
-  --tc-red-soft: #FEF2F2;
+  --tc-red: #B91C1C;
+  --tc-red-soft: #FDECEC;
 
-  --tc-amber: #D69B36;
-  --tc-amber-soft: #FFFBEB;
+  --tc-amber: #C9821E;
+  --tc-amber-soft: #FBF3DF;
+  --tc-cream: #FBF3DF;
+  --tc-cream-strong: #F5E7C4;
 
-  --tc-green: #31876B;
-  --tc-green-soft: #ECFDF5;
+  --tc-green: #168067;
+  --tc-green-soft: #E7F6F0;
 
-  --tc-bg: #F5F7FA;
-  --tc-bg-outer: #EAF0F6;
-  --tc-surface: #FFFFFF;
-  --tc-surface-subtle: #F5F7F8;
-  --tc-border: #E2E8ED;
-  --tc-ink: #14283D;
-  --tc-ink-body: #233244;
-  --tc-ink-muted: #5F6D7E;
+  --tc-bg: #F3F1EA;
+  --tc-bg-outer: #ECEAE2;
+  --tc-surface: #FCFBF7;
+  --tc-surface-subtle: #F7F4EC;
+  --tc-surface-muted: #EFECE2;
+  --tc-border: rgba(15, 29, 51, 0.08);
+  --tc-stone-400: #8A867C;
+  --tc-stone-300: #C9C4B8;
+  --tc-stone-200: #D6D1C4;
+  --tc-ink: #0F1D33;
+  --tc-ink-body: #273449;
+  --tc-ink-muted: #6C6961;
 
   /* 8pt Grid Spacing Tokens */
   --tc-space-1: 4px;
@@ -48,44 +54,78 @@
   font-family: var(--font-inter), "Inter", "Noto Sans Devanagari", "Noto Sans Gujarati", system-ui, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   line-height: 1.5;
+  overflow-x: hidden;
 }
 
 [data-tc-app] .tc-shell {
-  border-radius: 28px;
-  border: 1px solid rgba(20, 40, 61, 0.08);
-  background: linear-gradient(145deg, #FFFFFF 0%, #F7FAFC 52%, #EFF5F8 100%);
-  box-shadow: 0 18px 48px -12px rgba(10, 26, 58, 0.11), 0 6px 20px rgba(10, 26, 58, 0.04);
+  border-radius: 24px;
+  border: 1px solid rgba(15, 29, 51, 0.08);
+  background: linear-gradient(155deg, #FCFBF7 0%, #F5F3EC 52%, #F3F1EA 100%);
+  box-shadow: 0 20px 50px -16px rgba(15, 29, 51, 0.10), 0 4px 16px rgba(15, 29, 51, 0.04);
 }
 
 [data-tc-app] .tc-card {
   border-radius: 20px;
   border: 1px solid var(--tc-border);
   background: var(--tc-surface);
-  box-shadow: 0 8px 24px rgba(10, 26, 58, 0.05);
+  box-shadow: 0 6px 20px rgba(15, 29, 51, 0.04);
   transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+[data-tc-app] .tc-subcard {
+  border-radius: 16px;
+  border: 1px solid var(--tc-border);
+  background: var(--tc-surface-subtle);
+}
+
+[data-tc-app] .tc-tile {
+  border-radius: 14px;
+  border: 1px solid var(--tc-border);
+  background: var(--tc-surface-subtle);
 }
 
 [data-tc-app] .tc-card-lift:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(10, 26, 58, 0.08);
-  border-color: rgba(22, 140, 133, 0.35);
+  box-shadow: 0 12px 26px rgba(15, 29, 51, 0.07);
+  border-color: rgba(13, 148, 136, 0.32);
 }
 
 [data-tc-app] .tc-btn {
   border-radius: 12px;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  touch-action: manipulation;
+  user-select: none;
+  transition: transform 140ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 
-[data-tc-app] .tc-btn:active {
-  transform: translateY(0.5px);
+[data-tc-app] .tc-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (pointer: coarse) {
+  [data-tc-app] .tc-btn,
+  [data-tc-app] .tc-touch-target {
+    min-height: 44px;
+  }
 }
 
 [data-tc-app] .tc-chip {
   border-radius: 999px;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+[data-tc-app] .tc-scroll-contain {
+  overscroll-behavior: contain;
+}
+
+[data-tc-app] .tc-heading-tight {
+  letter-spacing: -0.02em;
+}
+
+[data-tc-app] .tc-num {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Multilingual script safety (Devanagari & Gujarati matras / tall glyphs) */
@@ -99,6 +139,7 @@
 [data-tc-app] .tc-table-wrap {
   overflow-x: auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
   max-height: 560px;
 }
 

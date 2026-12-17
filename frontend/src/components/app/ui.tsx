@@ -25,7 +25,7 @@ export const primaryBtnCls =
   "tc-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 whitespace-nowrap bg-[var(--tc-navy)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[var(--tc-navy-700)] disabled:pointer-events-none disabled:opacity-50";
 
 export const accentBtnCls =
-  "tc-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 whitespace-nowrap bg-[var(--tc-teal)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#11736D] disabled:pointer-events-none disabled:opacity-50";
+  "tc-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 whitespace-nowrap bg-[var(--tc-teal)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#0B7D73] disabled:pointer-events-none disabled:opacity-50";
 
 export const secondaryBtnCls =
   "tc-btn inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-teal)]/45 hover:bg-[var(--tc-surface-subtle)] disabled:pointer-events-none disabled:opacity-50";
@@ -83,7 +83,7 @@ export function AppPageHeader({
             {eyebrow}
           </p>
         )}
-        <h1 className="mt-1 text-2xl font-light leading-tight tracking-[-0.025em] text-[var(--tc-ink)] sm:text-[32px]">
+        <h1 className="tc-heading-tight mt-1 text-2xl font-light leading-tight text-[var(--tc-ink)] sm:text-[32px]">
           {title}
         </h1>
         {description && (
@@ -213,8 +213,8 @@ export function FolderGridCard({
       className={cn(
         "group relative flex h-[196px] cursor-pointer flex-col justify-between overflow-hidden rounded-[20px] border p-5 transition-all duration-150 hover:-translate-y-0.5",
         selected
-          ? "border-[var(--tc-blue)]/40 bg-gradient-to-br from-[#2B76B9] via-[#1769AA] to-[#114A80] text-white shadow-[0_14px_30px_-8px_rgba(23,105,170,0.45)]"
-          : "border-[var(--tc-border)] bg-gradient-to-b from-[#F9FBFC] to-[#F2F5F8] text-[var(--tc-ink)] hover:border-[var(--tc-teal)]/45 hover:shadow-[0_8px_24px_rgba(10,26,58,0.06)]"
+          ? "border-[var(--tc-navy)]/40 bg-gradient-to-br from-[#14233C] via-[#0F1D33] to-[#0B1628] text-white shadow-[0_14px_30px_-8px_rgba(15,29,51,0.42)]"
+          : "border-[var(--tc-border)] bg-gradient-to-b from-[#FCFBF7] to-[#F7F4EC] text-[var(--tc-ink)] hover:border-[var(--tc-teal)]/45 hover:shadow-[0_8px_24px_rgba(15,29,51,0.06)]"
       )}
     >
       {/* Folder Tab Top Visual + Peeking White Document Preview Sheet */}
@@ -223,8 +223,8 @@ export function FolderGridCard({
           className={cn(
             "absolute inset-x-1 top-0 h-11 rounded-xl border px-3 py-2 text-[11px] leading-snug shadow-sm transition-transform duration-150 group-hover:-translate-y-0.5",
             selected
-              ? "border-white/60 bg-white text-[var(--tc-ink-body)]"
-              : "border-[var(--tc-border)] bg-white/95 text-[var(--tc-ink-muted)]"
+              ? "border-white/70 bg-[#FCFBF7] text-[var(--tc-ink-body)]"
+              : "border-[var(--tc-border)] bg-[#FCFBF7] text-[var(--tc-ink-muted)]"
           )}
         >
           <p className="line-clamp-2 font-medium" title={previewText}>
@@ -366,9 +366,9 @@ export function BannerAlert({
   children: React.ReactNode;
 }) {
   const styles: Record<string, string> = {
-    error: "border-[var(--tc-red)]/30 bg-[var(--tc-red-soft)] text-[#9F2D34]",
-    success: "border-[var(--tc-green)]/30 bg-[var(--tc-green-soft)] text-[#1E664E]",
-    warning: "border-[var(--tc-amber)]/35 bg-[var(--tc-amber-soft)] text-[#8A5B0C]",
+    error: "border-[var(--tc-red)]/30 bg-[var(--tc-red-soft)] text-[var(--tc-red)]",
+    success: "border-[var(--tc-green)]/30 bg-[var(--tc-green-soft)] text-[var(--tc-green)]",
+    warning: "border-[var(--tc-cream-strong)] bg-[var(--tc-cream)] text-[#78500D]",
     info: "border-[var(--tc-blue)]/30 bg-[var(--tc-blue-soft)] text-[#114E82]",
   };
   const Icon = tone === "success" ? CheckCircle2 : tone === "info" ? Info : AlertCircle;

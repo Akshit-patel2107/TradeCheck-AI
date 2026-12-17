@@ -78,16 +78,16 @@ export function BottomHUD({
 }: BottomHUDProps) {
   const isDark = theme === "dark";
   const glassCls = isDark
-    ? "bg-[#0B1526]/84 border-white/14 text-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
-    : "bg-white/88 border-white/85 text-[var(--tc-ink)] shadow-[0_14px_34px_-10px_rgba(10,26,58,0.16)]";
-  const mutedCls = isDark ? "text-white/60" : "text-[var(--tc-ink-muted)]";
+    ? "bg-[#14233C] border-white/14 text-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
+    : "bg-[#FCFBF7] border-[rgba(15,29,51,0.09)] text-[var(--tc-ink)] shadow-[0_8px_24px_rgba(15,29,51,0.06)]";
+  const mutedCls = isDark ? "text-white/65" : "text-[var(--tc-ink-muted)]";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-3 pb-3">
-      {/* Grounded MUSAFIR Inline Reply Bubble */}
+    <div className="relative shrink-0 z-30 flex flex-col gap-2 px-3 pb-3">
+      {/* Grounded MUSAFIR Inline Reply Bubble (floats cleanly above bottom dock — zero overlap with side cards) */}
       {musafirAnswer && (
-        <div className="pointer-events-auto mx-auto w-full max-w-2xl">
-          <div className={`rounded-[18px] border px-4 py-3 text-xs backdrop-blur-xl ${glassCls}`}>
+        <div className="absolute bottom-full inset-x-3 mb-2 z-40 mx-auto w-auto max-w-2xl">
+          <div className={`rounded-[18px] border px-4 py-3 text-xs shadow-xl ${glassCls}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-start gap-2">
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#14B8A6]" />
@@ -121,13 +121,13 @@ export function BottomHUD({
         </div>
       )}
 
-      {/* Main Bottom Row */}
-      <div className="flex flex-wrap items-end justify-between gap-2.5">
+      {/* Main Non-Overlapping Bottom Dock Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         {/* Left: Compare Tray (desktop pills, mobile chip count) + MUSAFIR Command Bar */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {compareList.length > 0 && (
-            <div className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-xl ${glassCls}`}>
-              <span className="hidden sm:inline text-[10px] font-semibold uppercase tracking-wider text-[#14B8A6]">
+            <div className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${glassCls}`}>
+              <span className="hidden sm:inline text-[10px] font-semibold uppercase tracking-wider text-[#0D9488]">
                 Compare
               </span>
               <div className="hidden sm:flex items-center gap-1">
@@ -141,7 +141,7 @@ export function BottomHUD({
                         type="button"
                         onClick={() => onRemoveCompare(iso)}
                         aria-label={`Remove ${iso}`}
-                        className="hover:text-[#C84F55]"
+                        className="hover:text-[#B91C1C]"
                       >
                         <X className="h-2.5 w-2.5" />
                       </button>
@@ -152,7 +152,7 @@ export function BottomHUD({
               <button
                 type="button"
                 onClick={onOpenCompareModal}
-                className="tc-chip bg-[#14B8A6] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#11736D]"
+                className="tc-chip tc-btn bg-[#0D9488] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#0B7D73]"
               >
                 Compare ({compareList.length}/4)
               </button>
@@ -165,7 +165,7 @@ export function BottomHUD({
               e.preventDefault();
               onAskMusafir();
             }}
-            className={`flex h-10 items-center gap-1.5 rounded-full border pl-2 pr-1.5 backdrop-blur-xl ${glassCls}`}
+            className={`flex h-10 items-center gap-1.5 rounded-full border pl-2 pr-1.5 ${glassCls}`}
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1769AA] text-white">
               <Mic className="h-3.5 w-3.5" />
@@ -189,8 +189,8 @@ export function BottomHUD({
         </div>
 
         {/* Center: View Pill Switcher (Globe | Map | Routes) + Timeline & Seasonal Scrubber */}
-        <div className="pointer-events-auto mx-auto flex flex-wrap items-center justify-center gap-2">
-          <div className={`flex items-center gap-1 rounded-full border p-1 backdrop-blur-xl ${glassCls}`}>
+        <div className="mx-auto flex flex-wrap items-center justify-center gap-2">
+          <div className={`flex items-center gap-1 rounded-full border p-1 ${glassCls}`}>
             {[
               { id: "globe" as ViewMode, label: "Globe", icon: Globe2 },
               { id: "map" as ViewMode, label: "Map", icon: MapIcon },
@@ -214,7 +214,7 @@ export function BottomHUD({
             })}
           </div>
 
-          <div className={`flex items-center gap-2 rounded-full border px-3 py-1 backdrop-blur-xl ${glassCls}`}>
+          <div className={`flex items-center gap-2 rounded-full border px-3 py-1 ${glassCls}`}>
             <div className="flex items-center gap-1">
               {(["30d", "12m", "24m"] as TimeframeMode[]).map((tf) => (
                 <button
@@ -245,41 +245,37 @@ export function BottomHUD({
           </div>
         </div>
 
-        {/* Right: Country Filter Pills + Mini-Map Route Card + Source Footer */}
-        <div className="pointer-events-auto hidden xl:flex flex-col items-end gap-1.5">
+        {/* Right: Country Filter Pills + Active Corridor Route Card + Source Footer */}
+        <div className="hidden xl:flex items-center gap-2.5">
           {selectedCountry && (
-            <div className={`flex items-center gap-3 rounded-[16px] border px-3.5 py-2 backdrop-blur-xl ${glassCls}`}>
+            <div className={`flex items-center gap-2.5 rounded-[14px] border px-3 py-1.5 ${glassCls}`}>
               <div>
                 <p className={`text-[9px] font-mono uppercase ${mutedCls}`}>Active Corridor</p>
-                <p className="text-[11px] font-semibold">
-                  {origin.flag} {origin.iso3} → {selectedCountry.flag} {selectedCountry.iso3}
-                </p>
-                <p className={`font-mono text-[10px] ${mutedCls}`}>
-                  {selectedCountry.transit_days}d sea ({selectedCountry.freight_basis})
+                <p className="text-[11px] font-semibold whitespace-nowrap">
+                  {origin.flag} {origin.iso3} → {selectedCountry.flag} {selectedCountry.iso3} · {selectedCountry.transit_days}d ({selectedCountry.freight_basis})
                 </p>
               </div>
-              <svg width="76" height="32" viewBox="0 0 76 32" aria-hidden="true">
-                <path d="M8 24 Q 38 4, 68 20" stroke="#14B8A6" strokeWidth="2" fill="none" strokeDasharray="3 2" />
+              <svg width="56" height="24" viewBox="0 0 76 32" aria-hidden="true">
+                <path d="M8 24 Q 38 4, 68 20" stroke="#14B8A6" strokeWidth="2.5" fill="none" strokeDasharray="3 2" />
                 <circle cx="8" cy="24" r="3" fill="#39A9C9" />
                 <circle cx="68" cy="20" r="3.5" fill="#14B8A6" />
               </svg>
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {(["all", "genuine_gap", "high_score"] as FilterMode[]).map((fm) => (
               <button
                 key={fm}
                 type="button"
                 onClick={() => onChangeFilter(fm)}
-                className={`tc-chip border px-2.5 py-1 text-[10px] font-semibold backdrop-blur-xl ${
-                  filterMode === fm ? "border-[#14B8A6] bg-[#14B8A6] text-white" : glassCls
+                className={`tc-chip tc-btn border px-2.5 py-1 text-[10px] font-semibold ${
+                  filterMode === fm ? "border-[#0D9488] bg-[#0D9488] text-white" : glassCls
                 }`}
               >
                 {fm === "all" ? "All" : fm === "genuine_gap" ? "Genuine Gap" : "Top 72+"}
               </button>
             ))}
-            <span className={`font-mono text-[9px] ${mutedCls}`}>{cachePolicy}</span>
           </div>
         </div>
       </div>
@@ -303,11 +299,17 @@ export function ConfigurationModal({
   if (!open) return null;
   const isDark = theme === "dark";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Globe & Shader Configuration"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D33]/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md rounded-[24px] border p-6 space-y-4 ${
-          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        className={`w-full max-w-md rounded-[20px] border p-6 space-y-4 ${
+          isDark ? "bg-[#14233C] border-white/15 text-white" : "bg-[#FCFBF7] border-[rgba(15,29,51,0.1)] text-[var(--tc-ink)]"
         }`}
       >
         <div className="flex items-center justify-between border-b border-current/10 pb-3">
@@ -387,11 +389,17 @@ export function WhyScoreModal({
   const isDark = theme === "dark";
   const why = detail.score_bundle.why_this_score;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Why Score Formula"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D33]/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-[24px] border p-6 space-y-4 text-xs ${
-          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        className={`tc-scroll-contain w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-[20px] border p-6 space-y-4 text-xs ${
+          isDark ? "bg-[#14233C] border-white/15 text-white" : "bg-[#FCFBF7] border-[rgba(15,29,51,0.1)] text-[var(--tc-ink)]"
         }`}
       >
         <div className="flex items-center justify-between border-b border-current/10 pb-3">
@@ -453,11 +461,17 @@ export function CompareCountriesModal({
   if (!open) return null;
   const isDark = theme === "dark";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Side-by-Side Country Comparison"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D33]/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-4xl max-h-[85dvh] overflow-y-auto rounded-[24px] border p-6 space-y-4 text-xs ${
-          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        className={`tc-scroll-contain w-full max-w-4xl max-h-[85dvh] overflow-y-auto rounded-[20px] border p-6 space-y-4 text-xs ${
+          isDark ? "bg-[#14233C] border-white/15 text-white" : "bg-[#FCFBF7] border-[rgba(15,29,51,0.1)] text-[var(--tc-ink)]"
         }`}
       >
         <div className="flex items-center justify-between border-b border-current/10 pb-3">
@@ -535,11 +549,17 @@ export function DecisionReportModal({
   const isDark = theme === "dark";
   const r = reportData?.report;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="AI Trade Decision Report"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D33]/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-2xl max-h-[85dvh] overflow-y-auto rounded-[24px] border p-6 space-y-4 text-xs ${
-          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        className={`tc-scroll-contain w-full max-w-2xl max-h-[85dvh] overflow-y-auto rounded-[20px] border p-6 space-y-4 text-xs ${
+          isDark ? "bg-[#14233C] border-white/15 text-white" : "bg-[#FCFBF7] border-[rgba(15,29,51,0.1)] text-[var(--tc-ink)]"
         }`}
       >
         <div className="flex items-center justify-between border-b border-current/10 pb-3">

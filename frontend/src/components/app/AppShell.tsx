@@ -137,6 +137,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (e.key === "Escape") {
         setNotifOpen(false);
         setHelpOpen(false);
+        setNewOrgModal(false);
+        setSidebarOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -220,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (pathname === "/app/musafir") {
     return (
       <div className="min-h-[100dvh] w-full bg-[var(--tc-bg-outer)] p-0 sm:p-3 lg:p-4">
-        <div className="tc-shell mx-auto flex h-[100dvh] sm:h-[calc(100dvh-1.5rem)] lg:h-[calc(100dvh-2rem)] max-w-[1600px] overflow-hidden rounded-none sm:rounded-[28px]">
+        <div className="tc-shell mx-auto flex h-[100dvh] sm:h-[calc(100dvh-1.5rem)] lg:h-[calc(100dvh-2rem)] max-w-[1600px] overflow-hidden rounded-none sm:rounded-[24px]">
           {children}
         </div>
       </div>
@@ -246,8 +248,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         key={item.href}
         href={item.href}
         title={item.label}
-        onClick={() => setSidebarOpen(false)}
-        className={`group relative flex h-[44px] min-h-[44px] items-center gap-3 rounded-[12px] px-3 text-[13px] font-medium transition-all duration-150 ${
+        aria-current={active ? "page" : undefined}
+        onClick={(e) => {
+          setSidebarOpen(false);
+          if (pathname === item.href) e.preventDefault();
+        }}
+        className={`group tc-touch-target relative flex h-[44px] min-h-[44px] items-center gap-3 rounded-[12px] px-3 text-[13px] font-medium transition-all duration-150 touch-manipulation ${
           collapsed ? "justify-center px-2" : ""
         } ${
           active
@@ -267,8 +273,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--tc-bg-outer)] p-0 sm:p-3 lg:p-5">
-      {/* Large Floating 28px Shell Container */}
-      <div className="tc-shell mx-auto flex min-h-[100dvh] sm:min-h-[calc(100dvh-1.5rem)] lg:min-h-[calc(100dvh-2.5rem)] max-w-[1600px] overflow-x-clip rounded-none sm:rounded-[28px]">
+      {/* Large Floating 24px Shell Container */}
+      <div className="tc-shell mx-auto flex min-h-[100dvh] sm:min-h-[calc(100dvh-1.5rem)] lg:min-h-[calc(100dvh-2.5rem)] max-w-[1600px] overflow-x-clip rounded-none sm:rounded-[24px]">
         {/* Mobile Sidebar Backdrop */}
         {sidebarOpen && (
           <div
@@ -280,7 +286,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Left Sidebar (~256px, collapsible to 72px icon rail on tablet/desktop) */}
         <aside
           aria-label="Workspace Navigation"
-          className={`fixed md:sticky top-0 inset-y-0 left-0 z-50 h-[100dvh] sm:h-[calc(100dvh-1.5rem)] lg:h-[calc(100dvh-2.5rem)] bg-[var(--tc-surface)]/95 border-r border-[var(--tc-border)] flex flex-col transition-all duration-200 shrink-0 sm:rounded-l-[28px] overflow-hidden ${
+          className={`fixed md:sticky top-0 inset-y-0 left-0 z-50 h-[100dvh] sm:h-[calc(100dvh-1.5rem)] lg:h-[calc(100dvh-2.5rem)] bg-[var(--tc-surface)]/95 border-r border-[var(--tc-border)] flex flex-col transition-all duration-200 shrink-0 sm:rounded-l-[24px] overflow-hidden ${
             collapsed ? "md:w-[72px] w-[256px]" : "w-[256px]"
           } ${sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
         >
@@ -317,7 +323,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Grouped Navigation */}
-          <nav className="flex-1 overflow-y-auto px-3 pt-4 pb-6 space-y-4">
+          <nav className="tc-scroll-contain flex-1 overflow-y-auto px-3 pt-4 pb-6 space-y-4">
             {NAV_GROUPS.map((grp) => (
               <div key={grp.group}>
                 {!collapsed && (
@@ -367,19 +373,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : (
               <>
-                <div className="rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-2.5 shadow-[0_2px_8px_rgba(10,26,58,0.03)]">
+                <div className="rounded-[16px] bg-[var(--tc-navy)] text-white px-3.5 py-2.5 shadow-[0_8px_18px_rgba(15,29,51,0.16)] border border-white/10">
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <p
                       title={activeOrg?.name || "Organisation"}
-                      className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--tc-ink)]"
+                      className="min-w-0 flex-1 truncate text-xs font-semibold text-white"
                     >
                       {activeOrg?.name || "Organisation"}
                     </p>
-                    <span className="tc-chip bg-[var(--tc-teal-soft)] border border-[var(--tc-teal)]/25 px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--tc-teal)] shrink-0">
+                    <span className="tc-chip bg-white/12 border border-white/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#5EEAD4] shrink-0">
                       {activeOrg?.plan_tier || "FREE"}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] capitalize text-[var(--tc-ink-muted)] truncate">
+                  <p className="mt-0.5 text-[11px] capitalize text-white/75 truncate">
                     {(activeOrg?.role || "member").replace(/_/g, " ")}
                   </p>
                 </div>
@@ -421,13 +427,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0">
           {/* Top Bar */}
-          <header className="h-16 bg-[var(--tc-surface)]/85 backdrop-blur-md border-b border-[var(--tc-border)] px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 sm:rounded-tr-[28px]">
+          <header className="h-16 bg-[var(--tc-surface)]/90 backdrop-blur-md border-b border-[var(--tc-border)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-30 sm:rounded-tr-[24px]">
             {/* Left: Breadcrumb */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 shrink-0 min-w-0">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="md:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)]"
+                className="md:hidden flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)]"
                 aria-label="Open menu"
               >
                 <Menu className="w-4 h-4" />
@@ -464,18 +470,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* Right: Org Switcher + Quick Add + Bell + Help + User Chip */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileSearchOpen((v) => !v)}
-                className="sm:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)]"
+                className="sm:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)]"
                 aria-label="Search transactions"
               >
                 <Search className="w-4 h-4" />
               </button>
 
-              <div className="flex items-center gap-2">
-                <div className="flex h-10 items-center gap-1.5 rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+                <div className="flex h-9 sm:h-10 items-center gap-1.5 rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2 sm:px-3 min-w-0">
                   <Building2 className="w-3.5 h-3.5 text-[var(--tc-teal)] hidden lg:block shrink-0" />
                   <select
                     aria-label="Select Organisation"
@@ -485,7 +491,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       switchOrganisation(e.target.value);
                       qc.invalidateQueries();
                     }}
-                    className="bg-transparent text-xs font-semibold text-[var(--tc-ink)] max-w-[104px] sm:max-w-[150px] truncate focus:outline-none"
+                    className="bg-transparent text-[11px] sm:text-xs font-semibold text-[var(--tc-ink)] max-w-[82px] sm:max-w-[150px] truncate focus:outline-none"
                   >
                     {organisations.map((org) => (
                       <option key={org.id} value={org.id}>
@@ -499,7 +505,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setNewOrgModal(true)}
                   title="Create new organisation"
                   aria-label="Create new organisation"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-teal)] transition-colors"
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-teal)] transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -510,7 +516,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
                 aria-expanded={notifOpen}
-                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-teal)] transition-colors"
+                className="relative flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-teal)] transition-colors"
                 aria-label="Notifications"
               >
                 <Bell className="w-4 h-4" />
@@ -524,7 +530,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setHelpOpen(true)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-teal)] transition-colors"
+                className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-teal)] transition-colors"
                 aria-label="Help"
                 title="Workflow Guide"
               >
@@ -532,7 +538,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {/* User Chip + Circular Logout */}
-              <div className="flex items-center gap-2 pl-2 border-l border-[var(--tc-border)]">
+              <div className="flex items-center gap-1.5 sm:gap-2 pl-1.5 sm:pl-2 border-l border-[var(--tc-border)] shrink-0">
                 <div className="hidden xl:flex h-10 max-w-[204px] items-center gap-2 rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] pl-1.5 pr-3">
                   <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[10px] font-semibold text-white">
                     {initials}
@@ -551,7 +557,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={logout}
                   title="Sign out"
                   aria-label="Sign out"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:border-[var(--tc-red)]/40 hover:bg-[var(--tc-red-soft)] hover:text-[var(--tc-red)] transition-colors"
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:border-[var(--tc-red)]/40 hover:bg-[var(--tc-red-soft)] hover:text-[var(--tc-red)] transition-colors"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -585,7 +591,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     Close
                   </button>
                 </div>
-                <div className="max-h-[min(60dvh,320px)] overflow-y-auto divide-y divide-[var(--tc-border)] px-4">
+                <div className="tc-scroll-contain max-h-[min(60dvh,320px)] overflow-y-auto divide-y divide-[var(--tc-border)] px-4">
                   {notifications.length === 0 ? (
                     <p className="py-8 text-center text-xs text-[var(--tc-ink-muted)]">
                       All caught up — no notifications.
@@ -655,9 +661,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
 
           {/* Main Page Content */}
-          <main className="tc-enter flex-1 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-24 max-w-[1400px] w-full mx-auto">
+          <main className="tc-enter tc-scroll-contain flex-1 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-24 max-w-[1400px] w-full mx-auto">
             {!user.email_verified && !emailBannerDismissed && (
-              <div className="mb-6 px-4 py-2.5 rounded-[16px] sm:rounded-full bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 flex flex-wrap items-center justify-between gap-2 text-xs text-[#8A5B0C]">
+              <div className="mb-6 px-4 py-2.5 rounded-[14px] sm:rounded-full bg-[var(--tc-cream)] border border-[var(--tc-cream-strong)] flex flex-wrap items-center justify-between gap-2 text-xs text-[#78500D]">
                 <span className="min-w-0 flex-1 break-words leading-relaxed">
                   Your work email (<span className="font-mono">{user.email}</span>) is pending verification.
                 </span>
@@ -672,7 +678,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     onClick={() => setEmailBannerDismissed(true)}
                     aria-label="Dismiss verification banner"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-black/5 text-[#8A5B0C]"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-black/5 text-[#78500D]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -725,8 +731,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Create Organisation Modal */}
       {newOrgModal && (
-        <div className="fixed inset-0 z-50 bg-[var(--tc-navy)]/45 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="tc-enter bg-[var(--tc-surface)] rounded-[24px] max-w-md w-full border border-[var(--tc-border)] shadow-2xl p-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create New Organisation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setNewOrgModal(false);
+          }}
+          className="fixed inset-0 z-50 bg-[var(--tc-navy)]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="tc-enter bg-[var(--tc-surface)] rounded-[20px] max-w-md w-full border border-[var(--tc-border)] shadow-2xl p-6">
             <h3 className="text-base font-semibold text-[var(--tc-ink)]">Create New Organisation</h3>
             <p className="text-xs text-[var(--tc-ink-muted)] mt-1">
               Each organisation maintains isolated transactions, documents, and audit trails.
@@ -771,8 +785,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Help Modal */}
       {helpOpen && (
-        <div className="fixed inset-0 z-50 bg-[var(--tc-navy)]/45 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="tc-enter bg-[var(--tc-surface)] rounded-[24px] max-w-lg w-full border border-[var(--tc-border)] shadow-2xl p-6 space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="TradeCheck AI Workflow Guide"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHelpOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-[var(--tc-navy)]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="tc-enter bg-[var(--tc-surface)] rounded-[20px] max-w-lg w-full border border-[var(--tc-border)] shadow-2xl p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--tc-border)] pb-3">
               <h3 className="text-base font-semibold text-[var(--tc-ink)]">TradeCheck AI Workflow Guide</h3>
               <button

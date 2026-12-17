@@ -22,8 +22,8 @@ export function HoverPeekCard({ peek, position, theme, onSelect, onClose }: Hove
   const offset = circ - (Math.min(100, Math.max(0, scoreVal)) / 100) * circ;
 
   const cardBg = isDark
-    ? "bg-[#0B1628]/90 text-white border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.55)]"
-    : "bg-white/92 text-[var(--tc-ink)] border-white/80 shadow-[0_16px_42px_-8px_rgba(10,26,58,0.22)]";
+    ? "bg-[#0F1D33]/94 text-white border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.55)]"
+    : "bg-[#FCFBF7]/96 text-[var(--tc-ink)] border-[rgba(15,29,51,0.12)] shadow-[0_16px_40px_-8px_rgba(15,29,51,0.20)]";
 
   if (position.isTouch) {
     return (
@@ -61,11 +61,13 @@ export function HoverPeekCard({ peek, position, theme, onSelect, onClose }: Hove
     );
   }
 
-  // Collision-safe cursor offset on desktop
+  // Collision-safe cursor offset on desktop — stays strictly inside center globe stage bounds
   const winW = typeof window !== "undefined" ? window.innerWidth : 1440;
   const winH = typeof window !== "undefined" ? window.innerHeight : 900;
-  const left = Math.min(Math.max(16, position.x + 18), winW - 320);
-  const top = Math.min(Math.max(82, position.y - 24), winH - 270);
+  const minLeft = winW >= 1024 ? 352 : 16;
+  const maxRight = winW >= 1024 ? Math.max(minLeft, winW - 460 - 308) : winW - 308;
+  const left = Math.min(Math.max(minLeft, position.x + 18), maxRight);
+  const top = Math.min(Math.max(92, position.y - 24), winH - 295);
 
   return (
     <div

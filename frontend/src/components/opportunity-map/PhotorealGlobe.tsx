@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { Maximize2, Minimize2, Minus, Plus, RotateCcw } from "lucide-react";
 import { feature } from "topojson-client";
 import type {
   CatalogCountry,
@@ -23,6 +24,8 @@ interface PhotorealGlobeProps {
   selectedIso3: string | null;
   hoveredIso3: string | null;
   numIdToIso3: Record<string, string>;
+  expandedStage: boolean;
+  onToggleExpandStage: () => void;
   onHoverCountry: (iso3OrNull: string | null, nameHint: string | null, coords: { x: number; y: number } | null) => void;
   onSelectCountry: (iso3OrId: string, nameHint?: string) => void;
   onWebglUnavailable: () => void;
@@ -32,11 +35,17 @@ interface ParsedPolygon {
   id: string;
   name: string;
   iso3: string;
-  bbox: [number, number, number, number]; // minLng, minLat, maxLng, maxLat
+  bbox: [number, number, number, number];
   rings: number[][][];
 }
 
 const EARTH_RADIUS = 1.0;
+const MIN_RADIUS = 1.48;
+const MAX_RADIUS = 4.45;
+const DEFAULT_RADIUS = 2.75;
+const DEFAULT_FOV = 40;
+const MIN_FOV = 32;
+const MAX_FOV = 48;
 
 function latLngToVec3(lat: number, lng: number, radius = EARTH_RADIUS): THREE.Vector3 {
   const phi = (90 - lat) * (Math.PI / 180);
@@ -63,7 +72,7 @@ function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
     const yi = ring[i][1];
     const xj = ring[j][0];
     const yj = ring[j][1];
-    if (Math.abs(xi - xj) > 180) continue; // skip antimeridian wrap artifacts
+    if (Math.abs(xi - xj) > 180) continue;
     const intersect = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-9) + xi;
     if (intersect) inside = !inside;
   }
@@ -87,9 +96,7 @@ function computeSunDirection(month: number, mode: "utc" | "daylight", focusVec?:
   }
   const now = new Date();
   const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60;
-  // Subsolar longitude moves west 15 deg/hour from Greenwich at 12:00 UTC
   const sunLng = (12 - utcHours) * 15;
-  // Seasonal solar declination (-23.4 to +23.4 deg)
   const decl = -23.44 * Math.cos(((month - 1) * 30.4 + 10) * (Math.PI / 180));
   return latLngToVec3(decl, sunLng, 1.0).normalize();
 }
@@ -123,18 +130,19 @@ export function PhotorealGlobe({
   selectedIso3,
   hoveredIso3,
   numIdToIso3,
+  expandedStage,
+  onToggleExpandStage,
   onHoverCountry,
   onSelectCountry,
   onWebglUnavailable,
 }: PhotorealGlobeProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [tierLabel, setTierLabel] = useState<string>("2K");
   const [loadingStage, setLoadingStage] = useState<string>("Initializing NASA Earth...");
+  const [isDraggingUI, setIsDraggingUI] = useState(false);
 
   const polygonsRef = useRef<ParsedPolygon[]>([]);
-  const countriesMapRef = useRef<Map<string, CountrySummaryMarker>>(new Map());
-  countriesMapRef.current = new Map(countries.map((c) => [c.iso3, c]));
-
   const callbacksRef = useRef({ onHoverCountry, onSelectCountry, onWebglUnavailable });
   callbacksRef.current = { onHoverCountry, onSelectCountry, onWebglUnavailable };
 
@@ -161,9 +169,9 @@ export function PhotorealGlobe({
     tradeArcs,
   };
 
-  // Three.js mutable refs for reactive updates without recreating context
   const sceneRefs = useRef<{
     earthMat?: THREE.ShaderMaterial;
+    atmosMat?: THREE.ShaderMaterial;
     cloudsMesh?: THREE.Mesh;
     bordersGroup?: THREE.Group;
     highlightGroup?: THREE.Group;
@@ -172,22 +180,21 @@ export function PhotorealGlobe({
     gridGroup?: THREE.Group;
     starsPoints?: THREE.Points;
     camera?: THREE.PerspectiveCamera;
-    targetCamQuat?: THREE.Quaternion | null;
-    targetCamDist?: number;
-    camSpherical?: { theta: number; phi: number; radius: number };
+    camSpherical?: { theta: number; phi: number; radius: number; targetRadius: number; targetFov: number };
     pulseMeshes?: { mesh: THREE.Mesh; baseScale: number; phase: number; speed: number }[];
     arcParticles?: { mesh: THREE.Mesh; curve: THREE.QuadraticBezierCurve3; speed: number; t: number }[];
     rebuildDynamicOverlays?: () => void;
     rebuildHighlight?: () => void;
     flyToLatLng?: (lat: number, lng: number, dist?: number) => void;
+    zoomBy?: (deltaRadius: number) => void;
+    resetFit?: () => void;
   }>({});
 
-  // WebGL context bootstrap + progressive 2K -> 4K -> 8K NASA asset load
   useEffect(() => {
     const container = mountRef.current;
-    if (!container) return;
+    const stageEl = stageRef.current;
+    if (!container || !stageEl) return;
 
-    // WebGL availability check
     const probeCanvas = document.createElement("canvas");
     const gl = (probeCanvas.getContext("webgl2") ||
       probeCanvas.getContext("webgl") ||
@@ -222,15 +229,34 @@ export function PhotorealGlobe({
       return;
     }
 
+    const loadedTextures: THREE.Texture[] = [];
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
+    const domEl = renderer.domElement;
+    domEl.style.touchAction = "none";
+    domEl.style.userSelect = "none";
+    domEl.style.display = "block";
+    domEl.style.width = "100%";
+    domEl.style.height = "100%";
+
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, container.clientWidth / Math.max(1, container.clientHeight), 0.1, 100);
-    const camSpherical = { theta: 1.38, phi: 1.12, radius: 2.75 }; // Starts angled cleanly over India / Europe / GCC
+    const camera = new THREE.PerspectiveCamera(
+      DEFAULT_FOV,
+      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
+      0.1,
+      100
+    );
+    const camSpherical = {
+      theta: 1.38,
+      phi: 1.12,
+      radius: DEFAULT_RADIUS,
+      targetRadius: DEFAULT_RADIUS,
+      targetFov: DEFAULT_FOV,
+    };
     sceneRefs.current.camera = camera;
     sceneRefs.current.camSpherical = camSpherical;
 
@@ -247,7 +273,7 @@ export function PhotorealGlobe({
     updateCameraFromSpherical();
 
     // Subtle Realistic Starfield
-    const starCount = 1800;
+    const starCount = 1600;
     const starPos = new Float32Array(starCount * 3);
     const starCols = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -271,14 +297,13 @@ export function PhotorealGlobe({
       size: 0.075,
       vertexColors: true,
       transparent: true,
-      opacity: stateRef.current.theme === "dark" ? 0.88 : 0.14,
+      opacity: 0.78,
       depthWrite: false,
     });
     const starsPoints = new THREE.Points(starGeo, starMat);
     scene.add(starsPoints);
     sceneRefs.current.starsPoints = starsPoints;
 
-    // Load 2K NASA textures synchronously/immediately, then upgrade to 4K/8K
     const texLoader = new THREE.TextureLoader();
     const loadTex = (url: string, srgb = false) =>
       new Promise<THREE.Texture>((resolve) => {
@@ -287,6 +312,7 @@ export function PhotorealGlobe({
           (t) => {
             t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
             t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            loadedTextures.push(t);
             resolve(t);
           },
           undefined,
@@ -337,7 +363,6 @@ export function PhotorealGlobe({
           vec3 nightCol = texture2D(uNightMap, vUv).rgb;
           float specMask = texture2D(uSpecularMap, vUv).r;
 
-          // Subtle terrain relief gradient from ETOPO/SRTM bump map
           vec2 texel = vec2(1.0 / 2048.0, 1.0 / 1024.0);
           float hL = texture2D(uBumpMap, vUv - vec2(texel.x, 0.0)).r;
           float hR = texture2D(uBumpMap, vUv + vec2(texel.x, 0.0)).r;
@@ -346,31 +371,26 @@ export function PhotorealGlobe({
           vec3 bumpOffset = vec3((hL - hR) * 0.28, (hD - hU) * 0.28, 0.0);
           vec3 N = normalize(vNormalWorld + bumpOffset);
 
-          // Seasonal high-latitude vegetation / snow subtle tint
           float latFactor = smoothstep(0.45, 0.9, abs(vUv.y - 0.5) * 2.0);
           dayCol = mix(dayCol, dayCol * vec3(1.02 + 0.05 * uSeasonPhase, 1.02, 1.03 - 0.04 * uSeasonPhase), latFactor * 0.45);
 
           float ndl = dot(N, normalize(uSunDir));
           float dayFactor = smoothstep(-0.14, 0.24, ndl);
 
-          // Warm twilight scatter band along solar terminator
           float twilight = exp(-pow(ndl * 6.5, 2.0)) * 0.26;
           vec3 twilightCol = vec3(1.0, 0.54, 0.22) * twilight;
 
-          // Ocean-only specular sun glint
           vec3 V = normalize(cameraPosition - vWorldPos);
           vec3 H = normalize(normalize(uSunDir) + V);
           float spec = pow(max(dot(N, H), 0.0), 42.0) * smoothstep(0.3, 0.75, specMask) * max(ndl, 0.0);
           vec3 oceanGlint = vec3(0.75, 0.90, 1.0) * spec * 0.52;
 
-          // Crisp sunlit day + subtle ambient earthshine
-          vec3 litDay = dayCol * (0.20 + 0.96 * max(ndl, 0.0)) + twilightCol + oceanGlint;
+          vec3 litDay = dayCol * (0.22 + 0.96 * max(ndl, 0.0)) + twilightCol + oceanGlint;
           vec3 darkSide = dayCol * 0.14 + nightCol * (uShowNight > 0.5 ? 1.35 : 0.18);
 
           vec3 finalCol = mix(darkSide, litDay, dayFactor);
-          // Subtle Fresnel blue limb scatter directly on surface edge
           float rim = pow(1.0 - max(dot(normalize(vNormalWorld), V), 0.0), 3.4);
-          finalCol += vec3(0.16, 0.48, 0.88) * rim * 0.24;
+          finalCol += vec3(0.16, 0.52, 0.88) * rim * 0.25;
 
           gl_FragColor = vec4(finalCol, 1.0);
         }
@@ -378,10 +398,11 @@ export function PhotorealGlobe({
     });
     sceneRefs.current.earthMat = earthMat;
 
-    const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(EARTH_RADIUS, 96, 64), earthMat);
+    const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 96, 64);
+    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
     earthGroup.add(earthMesh);
 
-    // Custom Rayleigh & Fresnel Atmospheric Rim Shader
+    const atmosGeo = new THREE.SphereGeometry(EARTH_RADIUS * 1.058, 64, 48);
     const atmosMat = new THREE.ShaderMaterial({
       uniforms: {
         uSunDir: { value: computeSunDirection(stateRef.current.month, stateRef.current.config.solarMode) },
@@ -404,7 +425,7 @@ export function PhotorealGlobe({
           vec3 V = normalize(cameraPosition - vWorldPos);
           float fresnel = pow(0.66 - dot(vNormal, V), 3.2);
           float sunSide = 0.45 + 0.55 * smoothstep(-0.3, 0.4, dot(vNormal, normalize(uSunDir)));
-          vec3 glow = vec3(0.22, 0.62, 0.98) * clamp(fresnel, 0.0, 1.0) * sunSide * 0.95;
+          vec3 glow = vec3(0.20, 0.65, 0.96) * clamp(fresnel, 0.0, 1.0) * sunSide * 0.95;
           gl_FragColor = vec4(glow, clamp(fresnel * 0.85, 0.0, 0.78));
         }
       `,
@@ -413,23 +434,23 @@ export function PhotorealGlobe({
       transparent: true,
       depthWrite: false,
     });
-    const atmosMesh = new THREE.Mesh(new THREE.SphereGeometry(EARTH_RADIUS * 1.058, 64, 48), atmosMat);
+    sceneRefs.current.atmosMat = atmosMat;
+    const atmosMesh = new THREE.Mesh(atmosGeo, atmosMat);
     earthGroup.add(atmosMesh);
 
-    // Rotating Cloud Sphere (deferred cleanly on low-end/mobile)
+    const cloudGeo = new THREE.SphereGeometry(EARTH_RADIUS * 1.012, 64, 48);
     const cloudMat = new THREE.MeshPhongMaterial({
       transparent: true,
       opacity: stateRef.current.config.showClouds && !deferClouds ? 0.34 : 0.0,
       depthWrite: false,
       color: 0xffffff,
     });
-    const cloudsMesh = new THREE.Mesh(new THREE.SphereGeometry(EARTH_RADIUS * 1.012, 64, 48), cloudMat);
+    const cloudsMesh = new THREE.Mesh(cloudGeo, cloudMat);
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.25);
     scene.add(ambientLight);
     earthGroup.add(cloudsMesh);
     sceneRefs.current.cloudsMesh = cloudsMesh;
 
-    // Layer Groups
     const bordersGroup = new THREE.Group();
     const highlightGroup = new THREE.Group();
     const overlaysGroup = new THREE.Group();
@@ -442,7 +463,7 @@ export function PhotorealGlobe({
     sceneRefs.current.arcsGroup = arcsGroup;
     sceneRefs.current.gridGroup = gridGroup;
 
-    // Build optional translucent analysis grid (keeps Earth visible underneath!)
+    // Optional translucent geodesic analysis grid
     const gridPoints: THREE.Vector3[] = [];
     for (let lat = -60; lat <= 75; lat += 15) {
       for (let lng = -180; lng < 180; lng += 12) {
@@ -459,12 +480,12 @@ export function PhotorealGlobe({
     const gridGeo = new THREE.BufferGeometry().setFromPoints(gridPoints);
     const gridLines = new THREE.LineSegments(
       gridGeo,
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.16 })
+      new THREE.LineBasicMaterial({ color: 0x14b8a6, transparent: true, opacity: 0.16 })
     );
     gridGroup.add(gridLines);
     gridGroup.visible = stateRef.current.config.showAnalysisGrid;
 
-    // Progressive Texture Loading: 2K instant -> 4K/8K upgrade
+    // Progressive 2K -> 4K -> 8K NASA Texture Loading
     let cancelled = false;
     (async () => {
       const [day2, night2, bump2, spec2] = await Promise.all([
@@ -515,7 +536,7 @@ export function PhotorealGlobe({
       }
     })();
 
-    // Load Natural Earth TopoJSON & Build Thin Borders + Spatial Lookup
+    // Natural Earth Country Borders + Spatial Lookup
     (async () => {
       try {
         const resp = await fetch("/assets/globe/countries-110m.json");
@@ -566,21 +587,26 @@ export function PhotorealGlobe({
           sceneRefs.current.rebuildHighlight?.();
         }
       } catch {
-        // non-fatal if atlas failed
+        // graceful no-op
       }
     })();
 
     const haloTeal = makeRadialHaloTexture("#14B8A6");
     const haloAmber = makeRadialHaloTexture("#D69B36");
-    const haloRed = makeRadialHaloTexture("#C84F55");
     const haloBlue = makeRadialHaloTexture("#39A9C9");
+    loadedTextures.push(haloTeal, haloAmber, haloBlue);
 
-    // Highlight Selected / Hovered Country Borders + Subtle Tint
-    const rebuildHighlight = () => {
-      while (highlightGroup.children.length > 0) {
-        const ch = highlightGroup.children.pop() as THREE.Object3D;
-        (ch as any).geometry?.dispose?.();
+    const disposeGroupChildren = (grp: THREE.Group) => {
+      while (grp.children.length > 0) {
+        const ch = grp.children.pop() as any;
+        ch.geometry?.dispose?.();
+        if (Array.isArray(ch.material)) ch.material.forEach((m: any) => m?.dispose?.());
+        else ch.material?.dispose?.();
       }
+    };
+
+    const rebuildHighlight = () => {
+      disposeGroupChildren(highlightGroup);
       const targets = [stateRef.current.hoveredIso3, stateRef.current.selectedIso3].filter(Boolean) as string[];
       if (targets.length === 0) return;
 
@@ -604,29 +630,21 @@ export function PhotorealGlobe({
         const mat = new THREE.LineBasicMaterial({
           color: isSel ? 0x14b8a6 : 0x7dd3fc,
           transparent: true,
-          opacity: isSel ? 0.95 : 0.72,
+          opacity: isSel ? 0.96 : 0.72,
         });
         highlightGroup.add(new THREE.LineSegments(geo, mat));
       }
     };
     sceneRefs.current.rebuildHighlight = rebuildHighlight;
 
-    // Build Radial Score Halos, Genuine Supply Gap Rings, Geotagged News Pulses & Trade/Logistics Arcs
     const rebuildDynamicOverlays = () => {
-      while (overlaysGroup.children.length > 0) {
-        const ch = overlaysGroup.children.pop() as THREE.Object3D;
-        (ch as any).geometry?.dispose?.();
-      }
-      while (arcsGroup.children.length > 0) {
-        const ch = arcsGroup.children.pop() as THREE.Object3D;
-        (ch as any).geometry?.dispose?.();
-      }
+      disposeGroupChildren(overlaysGroup);
+      disposeGroupChildren(arcsGroup);
+
       const pulseMeshes: { mesh: THREE.Mesh; baseScale: number; phase: number; speed: number }[] = [];
       const arcParticles: { mesh: THREE.Mesh; curve: THREE.QuadraticBezierCurve3; speed: number; t: number }[] = [];
-
       const { origin: orig, countries: list, tradeArcs: arcs, viewMode: vMode, selectedIso3: selIso } = stateRef.current;
 
-      // Origin Beacon
       const origPos = latLngToVec3(orig.lat, orig.lng, EARTH_RADIUS * 1.006);
       const origPlane = new THREE.Mesh(
         new THREE.PlaneGeometry(0.11, 0.11),
@@ -636,7 +654,6 @@ export function PhotorealGlobe({
       origPlane.lookAt(origPos.clone().multiplyScalar(2));
       overlaysGroup.add(origPlane);
 
-      // Country Score Halos, Genuine Gap Halos & News Impact Pulses
       list.forEach((c, idx) => {
         const pos = latLngToVec3(c.lat, c.lng, EARTH_RADIUS * 1.005);
         const sc = c.score ?? 50;
@@ -657,7 +674,6 @@ export function PhotorealGlobe({
         heat.lookAt(pos.clone().multiplyScalar(2));
         overlaysGroup.add(heat);
 
-        // Centroid Core Pin
         const dot = new THREE.Mesh(
           new THREE.SphereGeometry(selIso === c.iso3 ? 0.014 : 0.01, 12, 12),
           new THREE.MeshBasicMaterial({
@@ -667,7 +683,6 @@ export function PhotorealGlobe({
         dot.position.copy(pos);
         overlaysGroup.add(dot);
 
-        // Genuine Supply Gap OR News Impact Pulsing Ring
         const ringColor = c.news_pulse === "red" ? 0xc84f55 : c.has_genuine_gap ? 0x14b8a6 : 0xd69b36;
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.014, 0.02, 24),
@@ -690,7 +705,6 @@ export function PhotorealGlobe({
         });
       });
 
-      // Trade Flow & Logistics Route Great-Circle Arcs
       arcs.forEach((arc, idx) => {
         const start = latLngToVec3(arc.from_lat, arc.from_lng, EARTH_RADIUS * 1.004);
         const end = latLngToVec3(arc.to_lat, arc.to_lng, EARTH_RADIUS * 1.004);
@@ -723,7 +737,6 @@ export function PhotorealGlobe({
         }
         arcsGroup.add(line);
 
-        // Moving trade flow photon
         if (!reducedMotion) {
           const pMesh = new THREE.Mesh(
             new THREE.SphereGeometry(isRouteHighlight ? 0.011 : 0.0075, 8, 8),
@@ -746,7 +759,6 @@ export function PhotorealGlobe({
     sceneRefs.current.rebuildDynamicOverlays = rebuildDynamicOverlays;
     rebuildDynamicOverlays();
 
-    // Smooth camera fly-to helper
     let flyAnim: {
       startTheta: number;
       startPhi: number;
@@ -761,28 +773,46 @@ export function PhotorealGlobe({
       const targetPos = latLngToVec3(lat, lng, 1.0);
       const endPhi = Math.acos(Math.max(-0.96, Math.min(0.96, targetPos.y)));
       const endTheta = Math.atan2(targetPos.z, targetPos.x);
+      camSpherical.targetRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, dist));
       flyAnim = {
         startTheta: camSpherical.theta,
         startPhi: camSpherical.phi,
         startRad: camSpherical.radius,
         endTheta,
         endPhi,
-        endRad: dist,
+        endRad: camSpherical.targetRadius,
         progress: 0,
       };
     };
 
-    // Pointer Interaction (Drag orbit + Wheel zoom + <150ms Hover Peek Raycast + Click Select)
+    sceneRefs.current.zoomBy = (delta: number) => {
+      flyAnim = null;
+      camSpherical.targetRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, camSpherical.targetRadius + delta));
+      const tNorm = (camSpherical.targetRadius - MIN_RADIUS) / (MAX_RADIUS - MIN_RADIUS);
+      camSpherical.targetFov = MIN_FOV + tNorm * (MAX_FOV - MIN_FOV);
+    };
+
+    sceneRefs.current.resetFit = () => {
+      flyAnim = null;
+      camSpherical.targetRadius = DEFAULT_RADIUS;
+      camSpherical.targetFov = DEFAULT_FOV;
+      flyAnim = {
+        startTheta: camSpherical.theta,
+        startPhi: camSpherical.phi,
+        startRad: camSpherical.radius,
+        endTheta: 1.38,
+        endPhi: 1.12,
+        endRad: DEFAULT_RADIUS,
+        progress: 0,
+      };
+    };
+
+    // Raycast helper (hover throttled + tap-end only on pointerup!)
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    let isDragging = false;
-    let movedDist = 0;
-    let lastPtr = { x: 0, y: 0 };
-    let isHoveringEarth = false;
-    let hoverTimer: number | null = null;
-
     const hitTestEarth = (clientX: number, clientY: number) => {
-      const rect = renderer.domElement.getBoundingClientRect();
+      const rect = domEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
       pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
@@ -792,7 +822,6 @@ export function PhotorealGlobe({
       const poly = findCountryAtLatLng(lat, lng, polygonsRef.current);
       if (poly) return { iso3: poly.iso3, name: poly.name };
 
-      // Fallback nearest centroid check within 5 degrees
       let nearest: CountrySummaryMarker | null = null;
       let bestD = 36;
       for (const c of stateRef.current.countries) {
@@ -805,93 +834,202 @@ export function PhotorealGlobe({
       return nearest ? { iso3: nearest.iso3, name: nearest.name } : null;
     };
 
+    // Pointer Events Physics (PointerCapture + 5px deadzone + Two-Finger Pinch Zoom + Inertia Damping)
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let isDragging = false;
+    let movedDist = 0;
+    let velTheta = 0;
+    let velPhi = 0;
+    let prevPinchDist: number | null = null;
+    let isHoveringEarth = false;
+    let lastHoverCheck = 0;
+    let hoverTimer: number | null = null;
+    let lastTapTime = 0;
+
+    const getPinchDist = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return null;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      isDragging = true;
-      movedDist = 0;
+      if (e.button === 2) return; // never initiate drag on right-click
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        domEl.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic test pointer events
+      }
       flyAnim = null;
-      lastPtr = { x: e.clientX, y: e.clientY };
+      if (activePointers.size === 1) {
+        isDragging = true;
+        movedDist = 0;
+        velTheta = 0;
+        velPhi = 0;
+        setIsDraggingUI(true);
+      } else if (activePointers.size === 2) {
+        prevPinchDist = getPinchDist();
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (isDragging) {
-        const dx = e.clientX - lastPtr.x;
-        const dy = e.clientY - lastPtr.y;
-        movedDist += Math.hypot(dx, dy);
-        camSpherical.theta -= dx * 0.0048;
-        camSpherical.phi = Math.max(0.28, Math.min(Math.PI - 0.28, camSpherical.phi - dy * 0.0048));
-        lastPtr = { x: e.clientX, y: e.clientY };
-        updateCameraFromSpherical();
-        callbacksRef.current.onHoverCountry(null, null, null);
-        return;
+      if (activePointers.has(e.pointerId)) {
+        const prev = activePointers.get(e.pointerId)!;
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size >= 2) {
+          const dist = getPinchDist();
+          if (dist !== null && prevPinchDist !== null) {
+            const deltaPinch = prevPinchDist - dist;
+            sceneRefs.current.zoomBy?.(deltaPinch * 0.0085);
+          }
+          prevPinchDist = dist;
+          callbacksRef.current.onHoverCountry(null, null, null);
+          return;
+        }
+
+        if (isDragging) {
+          movedDist += Math.hypot(dx, dy);
+          if (movedDist >= 5) {
+            const rotScale = 0.0046 * (camSpherical.radius / DEFAULT_RADIUS);
+            const dTheta = -dx * rotScale;
+            const dPhi = -dy * rotScale;
+            camSpherical.theta += dTheta;
+            camSpherical.phi = Math.max(0.22, Math.min(Math.PI - 0.22, camSpherical.phi + dPhi));
+            velTheta = dTheta * 38;
+            velPhi = dPhi * 38;
+            updateCameraFromSpherical();
+            callbacksRef.current.onHoverCountry(null, null, null);
+          }
+          return;
+        }
       }
 
+      // Throttled pointer hover peek (only when idle & not dragging, >= 95ms apart)
+      const now = performance.now();
+      if (now - lastHoverCheck < 95) return;
+      lastHoverCheck = now;
       if (hoverTimer) window.clearTimeout(hoverTimer);
       const cx = e.clientX;
       const cy = e.clientY;
       hoverTimer = window.setTimeout(() => {
+        if (isDragging) return;
         const hit = hitTestEarth(cx, cy);
         isHoveringEarth = Boolean(hit);
         if (hit) {
-          renderer.domElement.style.cursor = "pointer";
           callbacksRef.current.onHoverCountry(hit.iso3, hit.name, { x: cx, y: cy });
         } else {
-          renderer.domElement.style.cursor = "grab";
           callbacksRef.current.onHoverCountry(null, null, null);
         }
-      }, 45);
+      }, 40);
     };
 
-    const onPointerUp = (e: PointerEvent) => {
-      if (isDragging && movedDist < 6) {
-        const hit = hitTestEarth(e.clientX, e.clientY);
-        if (hit) {
-          callbacksRef.current.onSelectCountry(hit.iso3, hit.name);
+    const onPointerUpOrCancel = (e: PointerEvent) => {
+      const wasTracked = activePointers.has(e.pointerId);
+      activePointers.delete(e.pointerId);
+      try {
+        if (domEl.hasPointerCapture(e.pointerId)) domEl.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      if (activePointers.size < 2) prevPinchDist = null;
+
+      if (wasTracked && isDragging && activePointers.size === 0) {
+        isDragging = false;
+        setIsDraggingUI(false);
+
+        // Strict 5px deadzone: raycast strictly on clean tap-end!
+        if (movedDist < 5 && e.type === "pointerup") {
+          const nowTap = performance.now();
+          if (nowTap - lastTapTime < 280) {
+            sceneRefs.current.resetFit?.();
+            lastTapTime = 0;
+            return;
+          }
+          lastTapTime = nowTap;
+          const hit = hitTestEarth(e.clientX, e.clientY);
+          if (hit) {
+            callbacksRef.current.onSelectCountry(hit.iso3, hit.name);
+          }
         }
       }
-      isDragging = false;
     };
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      flyAnim = null;
-      camSpherical.radius = Math.max(1.55, Math.min(4.2, camSpherical.radius + e.deltaY * 0.0014));
-      updateCameraFromSpherical();
+      sceneRefs.current.zoomBy?.(e.deltaY * 0.0014);
     };
 
-    const domEl = renderer.domElement;
-    domEl.style.cursor = "grab";
+    const onContextMenu = (e: MouseEvent) => {
+      if (isDragging || movedDist >= 5) e.preventDefault();
+    };
+
+    const onDoubleClick = () => {
+      sceneRefs.current.resetFit?.();
+    };
+
     domEl.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    domEl.addEventListener("pointermove", onPointerMove);
+    domEl.addEventListener("pointerup", onPointerUpOrCancel);
+    domEl.addEventListener("pointercancel", onPointerUpOrCancel);
     domEl.addEventListener("wheel", onWheel, { passive: false });
+    domEl.addEventListener("contextmenu", onContextMenu);
+    domEl.addEventListener("dblclick", onDoubleClick);
 
-    const onResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / Math.max(1, h);
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener("resize", onResize);
+    // ResizeObserver (throttled via RAF)
+    let resizeRaf = 0;
+    const resizeObs = new ResizeObserver(() => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        if (!container) return;
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      });
+    });
+    resizeObs.observe(container);
 
-    // Pause WebGL render loop cleanly when tab is hidden
-    let hidden = document.hidden;
+    // Pause WebGL render loop when hidden or scrolled offscreen
+    let isTabHidden = document.hidden;
+    let isOffscreen = false;
     const onVis = () => {
-      hidden = document.hidden;
+      isTabHidden = document.hidden;
     };
     document.addEventListener("visibilitychange", onVis);
 
+    const io = new IntersectionObserver(
+      (entries) => {
+        isOffscreen = !entries[0]?.isIntersecting;
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(stageEl);
+
     let rafId = 0;
-    const clock = new THREE.Clock();
-    const animate = () => {
+    let lastTime = performance.now();
+    let elapsed = 0;
+
+    const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
-      if (hidden) return;
-      const dt = Math.min(0.05, clock.getDelta());
-      const elapsed = clock.elapsedTime;
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      if (isTabHidden || isOffscreen) return;
+      elapsed += dt;
+
+      // Smooth exponential zoom & FOV interpolation
+      const zoomLerp = 1 - Math.exp(-10 * dt);
+      camSpherical.radius += (camSpherical.targetRadius - camSpherical.radius) * zoomLerp;
+      if (Math.abs(camera.fov - camSpherical.targetFov) > 0.02) {
+        camera.fov += (camSpherical.targetFov - camera.fov) * zoomLerp;
+        camera.updateProjectionMatrix();
+      }
 
       if (flyAnim) {
-        flyAnim.progress = Math.min(1, flyAnim.progress + dt * 1.85);
+        flyAnim.progress = Math.min(1, flyAnim.progress + dt * 1.9);
         const ease = 1 - Math.pow(1 - flyAnim.progress, 3);
         let dTheta = flyAnim.endTheta - flyAnim.startTheta;
         while (dTheta > Math.PI) dTheta -= Math.PI * 2;
@@ -899,24 +1037,31 @@ export function PhotorealGlobe({
         camSpherical.theta = flyAnim.startTheta + dTheta * ease;
         camSpherical.phi = flyAnim.startPhi + (flyAnim.endPhi - flyAnim.startPhi) * ease;
         camSpherical.radius = flyAnim.startRad + (flyAnim.endRad - flyAnim.startRad) * ease;
-        updateCameraFromSpherical();
         if (flyAnim.progress >= 1) flyAnim = null;
-      } else if (
-        stateRef.current.config.autoRotate &&
-        !isDragging &&
-        !isHoveringEarth &&
-        !stateRef.current.selectedIso3 &&
-        !reducedMotion
-      ) {
-        camSpherical.theta += dt * 0.045;
-        updateCameraFromSpherical();
+      } else if (!isDragging) {
+        // Exponential inertia decay
+        if (Math.abs(velTheta) > 0.0004 || Math.abs(velPhi) > 0.0004) {
+          camSpherical.theta += velTheta * dt;
+          camSpherical.phi = Math.max(0.22, Math.min(Math.PI - 0.22, camSpherical.phi + velPhi * dt));
+          const damp = Math.exp(-7.5 * dt);
+          velTheta *= damp;
+          velPhi *= damp;
+        } else if (
+          stateRef.current.config.autoRotate &&
+          !isHoveringEarth &&
+          !stateRef.current.selectedIso3 &&
+          !reducedMotion
+        ) {
+          camSpherical.theta += dt * 0.045;
+        }
       }
+
+      updateCameraFromSpherical();
 
       if (cloudsMesh.visible && !reducedMotion) {
         cloudsMesh.rotation.y += dt * 0.012;
       }
 
-      // Pulse halos & animate trade particles
       for (const pm of sceneRefs.current.pulseMeshes || []) {
         const s = 1.0 + Math.sin(elapsed * pm.speed + pm.phase) * 0.35 * pm.baseScale;
         pm.mesh.scale.set(s, s, 1);
@@ -928,31 +1073,48 @@ export function PhotorealGlobe({
 
       renderer.render(scene, camera);
     };
-    animate();
+    rafId = requestAnimationFrame(animate);
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
       if (hoverTimer) window.clearTimeout(hoverTimer);
+      io.disconnect();
+      resizeObs.disconnect();
       document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("resize", onResize);
       domEl.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      domEl.removeEventListener("pointermove", onPointerMove);
+      domEl.removeEventListener("pointerup", onPointerUpOrCancel);
+      domEl.removeEventListener("pointercancel", onPointerUpOrCancel);
       domEl.removeEventListener("wheel", onWheel);
+      domEl.removeEventListener("contextmenu", onContextMenu);
+      domEl.removeEventListener("dblclick", onDoubleClick);
+
+      disposeGroupChildren(bordersGroup);
+      disposeGroupChildren(highlightGroup);
+      disposeGroupChildren(overlaysGroup);
+      disposeGroupChildren(arcsGroup);
+      disposeGroupChildren(gridGroup);
+      earthGeo.dispose();
+      earthMat.dispose();
+      atmosGeo.dispose();
+      atmosMat.dispose();
+      cloudGeo.dispose();
+      cloudMat.dispose();
+      starGeo.dispose();
+      starMat.dispose();
+      loadedTextures.forEach((t) => t.dispose());
       renderer.dispose();
     };
   }, [numIdToIso3]);
 
-  // Sync shader uniforms, borders, clouds, analysis grid, and starfield on config/theme/month change
   useEffect(() => {
     const refs = sceneRefs.current;
     if (refs.earthMat) {
-      refs.earthMat.uniforms.uSunDir.value = computeSunDirection(
-        month,
-        config.solarMode,
-        refs.camera?.position
-      );
+      const sun = computeSunDirection(month, config.solarMode, refs.camera?.position);
+      refs.earthMat.uniforms.uSunDir.value = sun;
+      if (refs.atmosMat) refs.atmosMat.uniforms.uSunDir.value = sun;
       refs.earthMat.uniforms.uShowNight.value = config.showNightLights ? 1.0 : 0.0;
       refs.earthMat.uniforms.uSeasonPhase.value = Math.sin(((month - 1) / 11) * Math.PI * 2);
     }
@@ -960,11 +1122,10 @@ export function PhotorealGlobe({
     if (refs.bordersGroup) refs.bordersGroup.visible = config.showBorders;
     if (refs.gridGroup) refs.gridGroup.visible = config.showAnalysisGrid;
     if (refs.starsPoints) {
-      (refs.starsPoints.material as THREE.PointsMaterial).opacity = theme === "dark" ? 0.9 : 0.14;
+      (refs.starsPoints.material as THREE.PointsMaterial).opacity = theme === "dark" ? 0.9 : 0.45;
     }
   }, [config, month, theme]);
 
-  // Rebuild dynamic overlays & fly to country when data or selection changes
   useEffect(() => {
     sceneRefs.current.rebuildDynamicOverlays?.();
     sceneRefs.current.rebuildHighlight?.();
@@ -983,28 +1144,83 @@ export function PhotorealGlobe({
   }, [selectedIso3, countries]);
 
   return (
-    <div className="relative h-full w-full select-none">
-      <div ref={mountRef} className="h-full w-full" aria-label="Interactive Photorealistic 3D Trade Earth" />
+    <div
+      ref={stageRef}
+      className={`relative h-full w-full select-none overflow-hidden rounded-[22px] border transition-colors ${
+        theme === "dark"
+          ? "bg-[radial-gradient(circle_at_50%_45%,#14233C_0%,#0B1526_65%,#070F1C_100%)] border-white/12 shadow-[0_18px_46px_rgba(0,0,0,0.5)]"
+          : "bg-[radial-gradient(circle_at_50%_45%,#14233C_0%,#0F1D33_70%,#091322_100%)] border-[#0F1D33]/20 shadow-[0_16px_42px_-10px_rgba(15,29,51,0.28)]"
+      }`}
+    >
+      <div
+        ref={mountRef}
+        style={{ touchAction: "none", userSelect: "none" }}
+        className={`h-full w-full ${isDraggingUI ? "cursor-grabbing" : "cursor-grab"}`}
+        aria-label="Interactive Photorealistic 3D Trade Earth"
+      />
 
       {loadingStage && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="tc-chip bg-[#0B1628]/80 px-4 py-2 text-xs font-medium text-white backdrop-blur-md border border-white/15">
+          <div className="tc-chip bg-[#0F1D33]/85 px-4 py-2 text-xs font-medium text-white backdrop-blur-md border border-white/15">
             {loadingStage}
           </div>
         </div>
       )}
 
-      {/* Subtle Earth Resolution / Engine Pill */}
+      {/* Floating + / - / Reset Fit / Expand Scaling Control Cluster inside Globe Stage */}
       <div
-        className={`pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 hidden md:flex items-center gap-2 rounded-full px-3 py-1 text-[10px] font-mono backdrop-blur-md border ${
-          theme === "dark"
-            ? "bg-black/40 border-white/10 text-white/65"
-            : "bg-white/65 border-[var(--tc-border)] text-[var(--tc-ink-muted)]"
-        }`}
+        role="group"
+        aria-label="Globe Scaling Controls"
+        className="absolute top-3 right-3 z-20 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0F1D33]/80 p-1.5 text-white backdrop-blur-md shadow-lg"
       >
+        <button
+          type="button"
+          onClick={() => sceneRefs.current.zoomBy?.(-0.32)}
+          aria-label="Zoom in globe"
+          title="Zoom In (+)"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          style={{ touchAction: "manipulation" }}
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => sceneRefs.current.zoomBy?.(0.32)}
+          aria-label="Zoom out globe"
+          title="Zoom Out (-)"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          style={{ touchAction: "manipulation" }}
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => sceneRefs.current.resetFit?.()}
+          aria-label="Reset globe fit"
+          title="Reset Fit (or double-click Earth)"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          style={{ touchAction: "manipulation" }}
+        >
+          <RotateCcw className="h-3.5 w-3.5 text-[#14B8A6]" />
+        </button>
+        <div className="hidden lg:block my-0.5 h-px bg-white/12" />
+        <button
+          type="button"
+          onClick={onToggleExpandStage}
+          aria-label={expandedStage ? "Compact globe stage" : "Expand globe focus view"}
+          title={expandedStage ? "Compact Stage" : "Expand Focus View"}
+          className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          style={{ touchAction: "manipulation" }}
+        >
+          {expandedStage ? <Minimize2 className="h-4 w-4 text-[#14B8A6]" /> : <Maximize2 className="h-4 w-4" />}
+        </button>
+      </div>
+
+      {/* Telemetry Badge Docked Cleanly Inside Stage Bottom-Left (No Dock Overlap!) */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden sm:flex items-center gap-2 rounded-full border border-white/12 bg-[#0F1D33]/78 px-3 py-1 text-[10px] font-mono text-white/80 backdrop-blur-md">
         <span>NASA Blue &amp; Black Marble · {tierLabel}</span>
         <span>·</span>
-        <span>FOV 40°</span>
+        <span>FOV {DEFAULT_FOV}°</span>
         {config.solarMode === "utc" && <span>· UTC Terminator</span>}
       </div>
     </div>
