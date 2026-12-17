@@ -468,7 +468,7 @@ export default function GlobalOpportunityMapPage() {
         {/* TOP-LEFT ISLAND: Brand Badge, Non-Truncated Product & Origin Dropdowns, Configuration / New Scenario / Compare */}
         <div
           style={{ backdropFilter: "blur(20px)" }}
-          className={`pointer-events-auto max-w-[min(100%,780px)] rounded-[18px] border px-3 py-1.5 flex flex-col gap-1.5 ${topBarCls}`}
+          className={`pointer-events-auto max-w-[min(100%,740px)] rounded-[18px] border px-3 py-1.5 flex flex-col gap-1.5 ${topBarCls}`}
         >
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <Link
@@ -530,9 +530,10 @@ export default function GlobalOpportunityMapPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Select Product or Material"
+              title={(catalog?.products || []).find((p) => p.id === selectedProduct)?.name || "Select Product or Material"}
               value={selectedProduct}
               onChange={(e) => setSelectedProduct(e.target.value)}
-              className={`h-8 min-w-[240px] max-w-[360px] rounded-xl border px-2.5 text-xs font-semibold focus:outline-none ${
+              className={`h-8 min-w-[220px] xl:min-w-[260px] max-w-[330px] text-ellipsis rounded-xl border px-2.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${
                 isDark
                   ? "border-white/15 bg-[#0F1D33] text-white"
                   : "border-slate-900/10 bg-[#F8FAFC] text-[#0F1D33]"
@@ -547,9 +548,10 @@ export default function GlobalOpportunityMapPage() {
 
             <select
               aria-label="Select Origin Country"
+              title={`Origin: ${originObj.name} (${originObj.port})`}
               value={selectedOrigin}
               onChange={(e) => setSelectedOrigin(e.target.value)}
-              className={`h-8 min-w-[165px] max-w-[220px] rounded-xl border px-2.5 text-xs font-semibold focus:outline-none ${
+              className={`h-8 min-w-[155px] max-w-[215px] text-ellipsis rounded-xl border px-2.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${
                 isDark
                   ? "border-white/15 bg-[#0F1D33] text-white"
                   : "border-slate-900/10 bg-[#F8FAFC] text-[#0F1D33]"
@@ -569,7 +571,7 @@ export default function GlobalOpportunityMapPage() {
           style={{ backdropFilter: "blur(20px)" }}
           className={`pointer-events-auto rounded-[20px] border px-3 py-2 flex flex-wrap items-center gap-2 ${topBarCls}`}
         >
-          <div className="relative min-w-[210px] sm:w-[270px]">
+          <div className="relative min-w-[180px] w-[196px] xl:w-[250px]">
             <div
               className={`flex h-8 items-center gap-2 rounded-full border px-3 transition-colors ${
                 isDark
@@ -577,7 +579,7 @@ export default function GlobalOpportunityMapPage() {
                   : "border-slate-900/10 bg-[#F8FAFC] focus-within:border-[#0D9488] focus-within:bg-white"
               }`}
             >
-              <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#475569]" />
               <input
                 ref={topSearchRef}
                 value={topSearch}

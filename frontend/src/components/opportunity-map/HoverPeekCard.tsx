@@ -26,7 +26,7 @@ export function HoverPeekCard({
   if (!peek || !position) return null;
 
   const isDark = theme === "dark";
-  const scoreVal = peek.score ?? 0;
+  const scoreVal = Number.isFinite(Number(peek.score)) ? Number(peek.score) : 0;
   const radius = 17;
   const circ = 2 * Math.PI * radius;
   const offset = circ - (Math.min(100, Math.max(0, scoreVal)) / 100) * circ;

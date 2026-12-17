@@ -49,6 +49,12 @@ const DEFAULT_FOV = 40;
 const MIN_FOV = 32;
 const MAX_FOV = 48;
 
+function getResponsiveDefaultRadius(heightPx: number): number {
+  if (heightPx > 0 && heightPx < 820) return 3.88;
+  if (heightPx > 1000) return 3.48;
+  return DEFAULT_RADIUS;
+}
+
 function latLngToVec3(lat: number, lng: number, radius = EARTH_RADIUS): THREE.Vector3 {
   const phi = (90 - lat) * (Math.PI / 180);
   const theta = (lng + 180) * (Math.PI / 180);
@@ -259,11 +265,12 @@ export function PhotorealGlobe({
       0.1,
       100
     );
+    const initRadius = getResponsiveDefaultRadius(container.clientHeight || window.innerHeight);
     const camSpherical = {
       theta: 1.38,
       phi: 1.12,
-      radius: DEFAULT_RADIUS,
-      targetRadius: DEFAULT_RADIUS,
+      radius: initRadius,
+      targetRadius: initRadius,
       targetFov: DEFAULT_FOV,
     };
     sceneRefs.current.camera = camera;
@@ -823,11 +830,12 @@ export function PhotorealGlobe({
       progress: number;
     } | null = null;
 
-    sceneRefs.current.flyToLatLng = (lat: number, lng: number, dist = 3.52) => {
+    sceneRefs.current.flyToLatLng = (lat: number, lng: number, dist?: number) => {
       const targetPos = latLngToVec3(lat, lng, 1.0);
       const endPhi = Math.acos(Math.max(-0.96, Math.min(0.96, targetPos.y)));
       const endTheta = Math.atan2(targetPos.z, targetPos.x);
-      camSpherical.targetRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, dist));
+      const safeDist = dist ?? getResponsiveDefaultRadius(container.clientHeight || window.innerHeight);
+      camSpherical.targetRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, safeDist));
       flyAnim = {
         startTheta: camSpherical.theta,
         startPhi: camSpherical.phi,
@@ -848,7 +856,8 @@ export function PhotorealGlobe({
 
     sceneRefs.current.resetFit = () => {
       flyAnim = null;
-      camSpherical.targetRadius = DEFAULT_RADIUS;
+      const fitRad = getResponsiveDefaultRadius(container.clientHeight || window.innerHeight);
+      camSpherical.targetRadius = fitRad;
       camSpherical.targetFov = DEFAULT_FOV;
       flyAnim = {
         startTheta: camSpherical.theta,
@@ -856,7 +865,7 @@ export function PhotorealGlobe({
         startRad: camSpherical.radius,
         endTheta: 1.38,
         endPhi: 1.12,
-        endRad: DEFAULT_RADIUS,
+        endRad: fitRad,
         progress: 0,
       };
     };
@@ -1257,8 +1266,9 @@ export function PhotorealGlobe({
   useEffect(() => {
     if (!selectedIso3) return;
     const match = countries.find((c) => c.iso3 === selectedIso3);
-    if (match) {
-      sceneRefs.current.flyToLatLng?.(match.lat, match.lng, 3.52);
+    if (match && Number.isFinite(match.lat) && Number.isFinite(match.lng)) {
+      const h = stageRef.current?.clientHeight || (typeof window !== "undefined" ? window.innerHeight : 900);
+      sceneRefs.current.flyToLatLng?.(match.lat, match.lng, getResponsiveDefaultRadius(h) - 0.12);
     }
   }, [selectedIso3, countries]);
 
@@ -1291,7 +1301,7 @@ export function PhotorealGlobe({
         role="group"
         aria-label="Globe Scaling Controls"
         style={{ right: `${rightInsetPx > 0 ? rightInsetPx + 14 : 16}px` }}
-        className={`pointer-events-auto absolute bottom-[106px] z-20 flex flex-col gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-[right] duration-300 ${
+        className={`pointer-events-auto absolute bottom-[108px] z-20 flex flex-col gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-[right] duration-300 ${
           theme === "dark"
             ? "border-white/15 bg-[#0F1D33]/85 text-white shadow-xl"
             : "border-slate-900/10 bg-white/85 text-[#0F1D33] shadow-[0_12px_32px_-8px_rgba(15,29,51,0.12)]"
@@ -1302,7 +1312,7 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.zoomBy?.(-0.32)}
           aria-label="Zoom in globe"
           title="Zoom In (+)"
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${
             theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
           }`}
           style={{ touchAction: "manipulation" }}
@@ -1314,7 +1324,7 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.zoomBy?.(0.32)}
           aria-label="Zoom out globe"
           title="Zoom Out (-)"
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${
             theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
           }`}
           style={{ touchAction: "manipulation" }}
@@ -1326,7 +1336,7 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.resetFit?.()}
           aria-label="Reset globe fit"
           title="Reset Fit (or double-click Earth)"
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${
             theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
           }`}
           style={{ touchAction: "manipulation" }}
@@ -1339,7 +1349,7 @@ export function PhotorealGlobe({
           onClick={onToggleExpandStage}
           aria-label={expandedStage ? "Compact globe stage" : "Expand globe focus view"}
           title={expandedStage ? "Compact Stage" : "Expand Focus View"}
-          className={`hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+          className={`hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${
             theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
           }`}
           style={{ touchAction: "manipulation" }}

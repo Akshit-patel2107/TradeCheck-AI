@@ -38,6 +38,8 @@ export function SatelliteFallbackMap({
   useEffect(() => {
     const el = mapDivRef.current;
     if (!el || mapInstanceRef.current) return;
+    let cancelled = false;
+    const abortController = new AbortController();
 
     // Equirectangular EPSG:4326 so bundled NASA Blue Marble aligns 1:1 with zero WebGL or external tile dependency
     const map = L.map(el, {
@@ -54,6 +56,8 @@ export function SatelliteFallbackMap({
       zoomControl: false,
       attributionControl: false,
       worldCopyJump: false,
+      zoomAnimation: false,
+      fadeAnimation: false,
     });
 
     L.imageOverlay(
@@ -65,16 +69,29 @@ export function SatelliteFallbackMap({
       { opacity: 1, errorOverlayUrl: "/assets/globe/day_2k.webp" }
     ).addTo(map);
 
-    map.fitBounds([
-      [-72, -165],
-      [78, 170],
-    ]);
+    map.fitBounds(
+      [
+        [-72, -165],
+        [78, 170],
+      ],
+      { animate: false }
+    );
 
-    const t1 = window.setTimeout(() => {
-      map.invalidateSize();
-    }, 60);
+    const safeInvalidate = () => {
+      if (cancelled || mapInstanceRef.current !== map) return;
+      const pane = (map as unknown as { _mapPane?: HTMLElement; _loaded?: boolean })._mapPane;
+      const loaded = (map as unknown as { _loaded?: boolean })._loaded;
+      if (!loaded || !pane || !el.isConnected) return;
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {
+        // Ignore transient resize callbacks during unmount
+      }
+    };
+
+    const t1 = window.setTimeout(safeInvalidate, 60);
     const resizeObs = new ResizeObserver(() => {
-      map.invalidateSize();
+      safeInvalidate();
     });
     resizeObs.observe(el);
 
@@ -83,9 +100,12 @@ export function SatelliteFallbackMap({
     layerGroupRef.current = group;
 
     // Load Natural Earth country boundaries for hover + click
-    fetch("/assets/globe/countries-110m.json")
+    fetch("/assets/globe/countries-110m.json", { signal: abortController.signal })
       .then((r) => r.json())
       .then((topo) => {
+        if (cancelled || mapInstanceRef.current !== map) return;
+        const pane = (map as unknown as { _mapPane?: HTMLElement })._mapPane;
+        if (!pane || !el.isConnected) return;
         const geo = feature(topo, topo.objects.countries) as any;
         const gLayer = L.geoJSON(geo, {
           style: () => ({
@@ -118,19 +138,31 @@ export function SatelliteFallbackMap({
       .catch(() => {});
 
     return () => {
+      cancelled = true;
+      abortController.abort();
       window.clearTimeout(t1);
       resizeObs.disconnect();
-      map.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
       geoLayerRef.current = null;
+      try {
+        map.stop();
+        map.off();
+        map.remove();
+      } catch {
+        // Ignore teardown races if container already detached
+      }
     };
   }, [numIdToIso3]);
 
   useEffect(() => {
     const group = layerGroupRef.current;
     const map = mapInstanceRef.current;
-    if (!group || !map) return;
+    const el = mapDivRef.current;
+    if (!group || !map || !el || !el.isConnected) return;
+    const pane = (map as unknown as { _mapPane?: HTMLElement; _loaded?: boolean })._mapPane;
+    const loaded = (map as unknown as { _loaded?: boolean })._loaded;
+    if (!loaded || !pane) return;
     group.clearLayers();
 
     // Origin Pulse Marker
@@ -184,8 +216,8 @@ export function SatelliteFallbackMap({
 
     if (selectedIso3) {
       const target = countries.find((c) => c.iso3 === selectedIso3);
-      if (target) {
-        map.flyTo([target.lat, target.lng], 3, { duration: 0.7 });
+      if (target && Number.isFinite(target.lat) && Number.isFinite(target.lng)) {
+        map.setView([target.lat, target.lng], 3, { animate: false });
       }
     }
   }, [countries, tradeArcs, origin, selectedIso3]);

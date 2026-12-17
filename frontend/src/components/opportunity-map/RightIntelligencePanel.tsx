@@ -206,7 +206,7 @@ export function RightIntelligencePanel({
   const subCls = isDark
     ? "bg-white/10 border-white/15"
     : "bg-[#F7F6F2]/90 border-[#E6E3DC]";
-  const mutedCls = isDark ? "text-white/70" : "text-[#64748B]";
+  const mutedCls = isDark ? "text-white/75" : "text-[#475569]";
 
   const exportChecklistPdf = async () => {
     if (!detail?.tariffs_rules) return;
@@ -327,7 +327,10 @@ export function RightIntelligencePanel({
                   </button>
                 )}
               </div>
-              <p className={`truncate font-mono text-[10px] ${mutedCls}`}>
+              <p
+                title={`${detail.origin.name} → ${detail.name} · ${detail.product.name} (${detail.product.hs_code})`}
+                className={`truncate font-mono text-[10px] ${mutedCls}`}
+              >
                 {detail.origin.flag} {detail.origin.name} → {detail.name} · {detail.product.name} ({detail.product.hs_code})
               </p>
             </div>
@@ -830,7 +833,7 @@ export function RightIntelligencePanel({
                       </div>
                       <div className="text-right">
                         <p className="font-mono text-sm font-bold tabular-nums">${rt.total_usd.toLocaleString()}</p>
-                        <span className="tc-chip bg-amber-500/15 px-2 py-0.5 text-[9px] font-semibold uppercase text-[#9C6812]">
+                        <span className="tc-chip border border-[#C7D2FE] bg-[#EEF2FF] px-2 py-0.5 text-[9px] font-semibold uppercase text-[#4338CA]">
                           {rt.cost_basis}
                         </span>
                       </div>
@@ -1001,10 +1004,10 @@ export function RightIntelligencePanel({
                   <p className={`py-6 text-center ${mutedCls}`}>No leads match the selected verification filter.</p>
                 ) : (
                   filteredLeads.map((ld, idx) => (
-                    <div key={idx} className={`rounded-2xl border p-3 space-y-1.5 ${subCls}`}>
+                    <div key={`${ld.company}-${ld.city}-${idx}`} className={`rounded-2xl border p-3 space-y-1.5 ${subCls}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-semibold truncate">{ld.company}</p>
+                          <p className="font-semibold truncate" title={ld.company}>{ld.company}</p>
                           <p className={`text-[10px] ${mutedCls}`}>{ld.type} · {ld.city}</p>
                         </div>
                         <span
@@ -1018,8 +1021,8 @@ export function RightIntelligencePanel({
                           {ld.verified ? "Verified" : "Unverified"}
                         </span>
                       </div>
-                      <p className={`font-mono text-[10px] truncate ${mutedCls}`}>{ld.contact} · {ld.website}</p>
-                      <p className={`text-[9px] ${mutedCls}`}>Source: {ld.source}</p>
+                      <p title={`${ld.contact} · ${ld.website}`} className={`font-mono text-[10px] truncate ${mutedCls}`}>{ld.contact} · {ld.website}</p>
+                      <p className={`text-[10px] ${mutedCls}`}>Source: {ld.source}</p>
                     </div>
                   ))
                 )}
@@ -1188,7 +1191,7 @@ export function RightIntelligencePanel({
       ) : (
         <aside
           aria-label="Country Intelligence Contextual Panel"
-          className="pointer-events-none hidden lg:flex fixed top-[74px] bottom-[106px] right-3 w-[310px] shrink-0 flex-col z-20 transition-all duration-300"
+          className="pointer-events-none hidden lg:flex fixed top-[74px] bottom-[108px] right-3 w-[310px] shrink-0 flex-col z-20 transition-all duration-300"
         >
           <div
             style={{ backdropFilter: "blur(20px)" }}

@@ -89,7 +89,7 @@ export function BottomHUD({
   const glassCls = isDark
     ? "bg-[#0F1D33]/90 border-white/15 text-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
     : "bg-white/85 border-slate-900/10 text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.10),0_2px_8px_rgba(15,29,51,0.04)]";
-  const mutedCls = isDark ? "text-white/65" : "text-[#64748B]";
+  const mutedCls = isDark ? "text-white/75" : "text-[#475569]";
 
   const initials = (userName || "A")
     .split(/\s+/)

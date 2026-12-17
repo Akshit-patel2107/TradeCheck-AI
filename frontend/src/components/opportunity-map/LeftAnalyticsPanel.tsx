@@ -61,27 +61,35 @@ export function LeftAnalyticsPanel({
   const subCardCls = isDark
     ? "bg-white/10 border-white/15"
     : "bg-[#F7F6F2]/90 border-[#E6E3DC]";
-  const mutedCls = isDark ? "text-white/70" : "text-[#64748B]";
+  const mutedCls = isDark ? "text-white/75" : "text-[#475569]";
 
   const kpis = overview?.kpis;
   const top10 = overview?.top_10 || [];
   const trends = overview?.trend_series || [];
+  const demandUsdM = Number.isFinite(Number(kpis?.addressable_demand_usd_m))
+    ? Math.round(Number(kpis?.addressable_demand_usd_m))
+    : 0;
+  const demandDelta = Number.isFinite(Number(kpis?.demand_delta_pct)) ? Number(kpis?.demand_delta_pct) : 0;
+  const gapMarkets = Number.isFinite(Number(kpis?.genuine_gap_markets)) ? Number(kpis?.genuine_gap_markets) : 0;
+  const gapDelta = Number.isFinite(Number(kpis?.gap_delta_pct)) ? Number(kpis?.gap_delta_pct) : 0;
+  const avgConf = Number.isFinite(Number(kpis?.avg_confidence_pct)) ? Number(kpis?.avg_confidence_pct) : 85;
+  const avgOppScore = Number.isFinite(Number(kpis?.avg_opportunity_score)) ? Number(kpis?.avg_opportunity_score) : 0;
 
   if (!open) {
     return (
-      <div className="pointer-events-none hidden lg:flex fixed top-[116px] left-3 z-20">
+      <div className="pointer-events-none hidden lg:flex fixed top-[108px] left-3 z-20">
         <button
           type="button"
           onClick={onToggleOpen}
           title="Expand Market Pulse Panel"
           aria-label="Expand Market Pulse Panel"
           style={{ backdropFilter: "blur(20px)" }}
-          className={`pointer-events-auto tc-btn flex items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
+          className={`pointer-events-auto tc-btn flex items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488] ${panelCls}`}
         >
           <span className="h-2 w-2 rounded-full bg-[#0D9488]" />
           <span className="font-serif text-[13px] font-medium">Market Pulse</span>
           <span className="font-mono text-[11px] tabular-nums text-[#0D9488]">
-            {loading ? "—" : `$${Math.round(kpis?.addressable_demand_usd_m || 0).toLocaleString()}M`}
+            {loading ? "—" : `$${demandUsdM.toLocaleString()}M`}
           </span>
           <ChevronRight className="h-3.5 w-3.5 opacity-75" />
         </button>
@@ -92,7 +100,7 @@ export function LeftAnalyticsPanel({
   return (
     <aside
       aria-label="Opportunity KPIs and Top Ranked Markets"
-      className="pointer-events-none hidden lg:flex fixed top-[116px] bottom-[108px] left-3 w-[288px] shrink-0 flex-col z-20 transition-all duration-300"
+      className="pointer-events-none hidden lg:flex fixed top-[108px] bottom-[108px] left-3 w-[288px] shrink-0 flex-col z-20 transition-all duration-300"
     >
       {/* Floating Frosted Market Pulse Card */}
       <div
@@ -114,7 +122,7 @@ export function LeftAnalyticsPanel({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="tc-chip bg-[#E6F5F2] border border-[#0D9488]/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0D9488] tabular-nums">
-                {kpis?.avg_confidence_pct ?? 85}% conf
+                {avgConf}% conf
               </span>
               <button
                 type="button"
@@ -138,10 +146,10 @@ export function LeftAnalyticsPanel({
               <p className={`text-[10px] font-medium ${mutedCls}`}>Addressable Demand</p>
               <div className="mt-1 flex items-baseline justify-between gap-1">
                 <span className="text-base font-semibold tabular-nums">
-                  {loading ? "—" : `$${Math.round(kpis?.addressable_demand_usd_m || 0).toLocaleString()}M`}
+                  {loading ? "—" : `$${demandUsdM.toLocaleString()}M`}
                 </span>
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#31876B]/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#168067]">
-                  <ArrowUpRight className="h-2.5 w-2.5" />+{kpis?.demand_delta_pct ?? 0}%
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#31876B]/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#0D9488] tabular-nums">
+                  <ArrowUpRight className="h-2.5 w-2.5 shrink-0" />+{demandDelta}%
                 </span>
               </div>
             </div>
@@ -150,21 +158,21 @@ export function LeftAnalyticsPanel({
               <p className={`text-[10px] font-medium ${mutedCls}`}>Genuine Gap Markets</p>
               <div className="mt-1 flex items-baseline justify-between gap-1">
                 <span className="text-base font-semibold tabular-nums">
-                  {loading ? "—" : kpis?.genuine_gap_markets ?? 0}
+                  {loading ? "—" : gapMarkets}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                    (kpis?.gap_delta_pct ?? 0) >= 0
-                      ? "bg-[#31876B]/20 text-[#168067]"
+                  className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono text-[9px] font-semibold tabular-nums ${
+                    gapDelta >= 0
+                      ? "bg-[#31876B]/20 text-[#0D9488]"
                       : "bg-[#B91C1C]/15 text-[#B91C1C]"
                   }`}
                 >
-                  {(kpis?.gap_delta_pct ?? 0) >= 0 ? (
-                    <ArrowUpRight className="h-2.5 w-2.5" />
+                  {gapDelta >= 0 ? (
+                    <ArrowUpRight className="h-2.5 w-2.5 shrink-0" />
                   ) : (
-                    <ArrowDownRight className="h-2.5 w-2.5" />
+                    <ArrowDownRight className="h-2.5 w-2.5 shrink-0" />
                   )}
-                  +{kpis?.gap_delta_pct ?? 0}%
+                  +{gapDelta}%
                 </span>
               </div>
             </div>
@@ -175,8 +183,8 @@ export function LeftAnalyticsPanel({
             <div className={`rounded-[14px] border px-3 py-2 ${subCardCls}`}>
               <div className="flex items-center justify-between text-[10px]">
                 <span className={`font-medium ${mutedCls}`}>Score &amp; Demand Curve ({overview?.timeframe})</span>
-                <span className="font-mono font-semibold text-[#14B8A6] tabular-nums">
-                  Avg {kpis?.avg_opportunity_score ?? 0}/100
+                <span className="font-mono font-semibold text-[#0D9488] tabular-nums">
+                  Avg {avgOppScore}/100
                 </span>
               </div>
               <div className="mt-1 h-12 w-full">
