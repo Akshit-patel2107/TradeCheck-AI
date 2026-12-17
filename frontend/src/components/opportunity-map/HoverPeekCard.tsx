@@ -8,11 +8,21 @@ interface HoverPeekCardProps {
   peek: HoverPeekPayload | null;
   position: { x: number; y: number; isTouch: boolean } | null;
   theme: MapTheme;
+  leftInsetPx?: number;
+  rightInsetPx?: number;
   onSelect: () => void;
   onClose?: () => void;
 }
 
-export function HoverPeekCard({ peek, position, theme, onSelect, onClose }: HoverPeekCardProps) {
+export function HoverPeekCard({
+  peek,
+  position,
+  theme,
+  leftInsetPx = 0,
+  rightInsetPx = 0,
+  onSelect,
+  onClose,
+}: HoverPeekCardProps) {
   if (!peek || !position) return null;
 
   const isDark = theme === "dark";
@@ -22,8 +32,8 @@ export function HoverPeekCard({ peek, position, theme, onSelect, onClose }: Hove
   const offset = circ - (Math.min(100, Math.max(0, scoreVal)) / 100) * circ;
 
   const cardBg = isDark
-    ? "bg-[#0F1D33]/94 text-white border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.55)]"
-    : "bg-[#FCFBF7]/96 text-[var(--tc-ink)] border-[rgba(15,29,51,0.12)] shadow-[0_16px_40px_-8px_rgba(15,29,51,0.20)]";
+    ? "bg-[#0F1D33]/95 text-white border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.55)]"
+    : "bg-[#FCFBF7]/95 text-[#0F1D33] border-[rgba(15,29,51,0.14)] shadow-[0_16px_40px_-8px_rgba(15,29,51,0.22)]";
 
   if (position.isTouch) {
     return (
@@ -61,13 +71,13 @@ export function HoverPeekCard({ peek, position, theme, onSelect, onClose }: Hove
     );
   }
 
-  // Collision-safe cursor offset on desktop — stays strictly inside center globe stage bounds
+  // Collision-safe cursor offset on desktop — stays strictly inside unobstructed globe canvas bounds
   const winW = typeof window !== "undefined" ? window.innerWidth : 1440;
   const winH = typeof window !== "undefined" ? window.innerHeight : 900;
-  const minLeft = winW >= 1024 ? 352 : 16;
-  const maxRight = winW >= 1024 ? Math.max(minLeft, winW - 460 - 308) : winW - 308;
+  const minLeft = winW >= 1024 ? Math.max(24, leftInsetPx + 16) : 16;
+  const maxRight = winW >= 1024 ? Math.max(minLeft, winW - rightInsetPx - 360) : winW - 308;
   const left = Math.min(Math.max(minLeft, position.x + 18), maxRight);
-  const top = Math.min(Math.max(92, position.y - 24), winH - 295);
+  const top = Math.min(Math.max(98, position.y - 24), winH - 330);
 
   return (
     <div

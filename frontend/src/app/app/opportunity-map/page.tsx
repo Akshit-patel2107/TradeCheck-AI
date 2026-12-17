@@ -58,7 +58,17 @@ export default function GlobalOpportunityMapPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("globe");
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [expandedStage, setExpandedStage] = useState(false);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(true);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(true);
+  const [isDesktop, setIsDesktop] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
+
+  useEffect(() => {
+    const syncVp = () => setIsDesktop(window.innerWidth >= 1024);
+    syncVp();
+    window.addEventListener("resize", syncVp);
+    return () => window.removeEventListener("resize", syncVp);
+  }, []);
 
   const [selectedProduct, setSelectedProduct] = useState<string>("steel-flanges");
   const [selectedOrigin, setSelectedOrigin] = useState<string>("IND");
@@ -374,6 +384,10 @@ export default function GlobalOpportunityMapPage() {
 
   const activeMarker = overview?.all_countries?.find((c) => c.iso3 === selectedIso3) || null;
   const useFallbackMap = webglUnavailable || viewMode === "map";
+  const effectiveLeftOpen = !expandedStage && leftDrawerOpen;
+  const effectiveRightOpen = !expandedStage && rightDrawerOpen;
+  const globeLeftInsetPx = isDesktop && effectiveLeftOpen ? 332 : 0;
+  const globeRightInsetPx = isDesktop && effectiveRightOpen ? 408 : 0;
 
   return (
     <div
@@ -389,41 +403,115 @@ export default function GlobalOpportunityMapPage() {
             : "bg-[#F3F1EA] border-[rgba(15,29,51,0.08)] shadow-[0_20px_50px_-16px_rgba(15,29,51,0.12)]"
         }`}
       >
-        {/* TOP COMMAND BAR (Non-overlapping Row 1) */}
-        <header className="shrink-0 relative z-30 px-3 pt-3">
-          <div className={`flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border px-4 py-2.5 ${topBarCls}`}>
-            {/* Brand + Back */}
-            <div className="flex items-center gap-3 min-w-0">
+        {/* TOP HEADER (Left: Brand Stack | Center-Left: Workflow Actions | Right: Readable Product & Origin Selectors) */}
+        <header className="shrink-0 relative z-30 px-3 pt-2.5">
+          <div className={`flex flex-wrap items-center justify-between gap-3 rounded-[18px] border px-3.5 py-2 ${topBarCls}`}>
+            {/* Left: Back Button, TradeCheck AI Badge, Title Stack */}
+            <div className="flex items-center gap-2.5 min-w-0">
               <Link
                 href="/app/intelligence"
                 aria-label="Back to Trade & HS Intel"
+                title="Back to Trade & HS Intel"
                 className="tc-btn inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-current/15 hover:border-[#0D9488] transition-colors"
               >
                 <ArrowLeft className="h-4 w-4" />
               </Link>
-              <Link href="/app" className="hidden sm:block shrink-0">
+              <Link href="/app" className="hidden sm:block shrink-0" title="TradeCheck AI Command Centre">
                 <TradeCheckLogo />
               </Link>
               <div className="min-w-0">
-                <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#0D9488]">
+                <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#0D9488] leading-none">
                   Global Opportunity Map
                 </p>
-                <p className="truncate text-xs font-semibold">
+                <p className="mt-0.5 truncate text-xs font-semibold leading-tight">
                   {activeOrg?.name || "VA LOGISTICS"} · {webglUnavailable ? "2D Satellite Fallback" : "3D Trade Intelligence"}
                 </p>
               </div>
             </div>
 
-            {/* Product / Material + Origin Country Selectors */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Center-Left: Workflow Actions */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfigOpen(true)}
+                title="Configure globe layers, borders, clouds & solar terminator"
+                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-current/15 px-3 text-[11px] font-semibold hover:border-[#0D9488]"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#0D9488]" />
+                <span className="hidden xl:inline">Configuration</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setScenariosOpen(true)}
+                title="Save or load bilateral trade corridor scenarios"
+                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-current/15 px-3 text-[11px] font-semibold hover:border-[#0D9488]"
+              >
+                <BookmarkPlus className="h-3.5 w-3.5 text-[#0D9488]" />
+                <span className="hidden xl:inline">New Scenario</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void openCompareModal()}
+                title="Compare up to 4 selected destination markets side-by-side"
+                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-current/15 px-3 text-[11px] font-semibold hover:border-[#0D9488]"
+              >
+                <GitCompareArrows className="h-3.5 w-3.5 text-[#0D9488]" />
+                <span className="hidden xl:inline">Compare ({compareList.length}/4)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGeminiModalOpen(true)}
+                title="Configure Gemini Deep Insight API & model"
+                aria-label="Configure Optional Gemini API Key"
+                className="tc-btn inline-flex h-9 w-9 items-center justify-center border border-[#0D9488]/30 bg-[#0D9488]/10 text-[#0D9488] hover:border-[#0D9488]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+                aria-label="Toggle Light Ivory or Dark Command-Center Theme"
+                title={isDark ? "Switch to Warm Ivory Mode" : "Switch to Dark Command-Center Mode"}
+                className="tc-btn inline-flex h-9 w-9 items-center justify-center border border-current/15 hover:border-[#0D9488]"
+              >
+                {isDark ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#0F1D33]" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => void openDecisionReport()}
+                disabled={!selectedIso3}
+                title="Generate & export Trade Decision Report PDF"
+                className="tc-btn inline-flex h-9 items-center gap-1.5 bg-[#0F1D33] px-3 text-[11px] font-semibold text-white hover:bg-[#14233C]"
+              >
+                <Download className="h-3.5 w-3.5 text-[#14B8A6]" />
+                <span className="hidden sm:inline">Export Report</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode("all");
+                  setSelectedIso3(null);
+                  setExpandedStage(false);
+                  void refetchOverview();
+                }}
+                title="Reset filters and run fresh corridor scan"
+                className="tc-btn inline-flex h-9 items-center gap-1.5 bg-[#0D9488] px-3 text-[11px] font-semibold text-white hover:bg-[#0B7D73]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">New Analysis</span>
+              </button>
+            </div>
+
+            {/* Right: Spacious Readable Product & Origin Dropdown Selectors */}
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
               <select
                 aria-label="Select Product or Material"
                 value={selectedProduct}
                 onChange={(e) => setSelectedProduct(e.target.value)}
-                className={`h-9 max-w-[230px] rounded-xl border px-3 text-xs font-semibold focus:outline-none ${
+                className={`h-9 min-w-[200px] sm:min-w-[240px] max-w-[300px] rounded-xl border px-3 text-xs font-semibold focus:outline-none ${
                   isDark
                     ? "border-white/15 bg-[#0F1D33] text-white"
-                    : "border-[rgba(15,29,51,0.1)] bg-[#F7F4EC] text-[var(--tc-ink)]"
+                    : "border-[rgba(15,29,51,0.12)] bg-[#F7F4EC] text-[var(--tc-ink)]"
                 }`}
               >
                 {(catalog?.products || []).map((p) => (
@@ -437,10 +525,10 @@ export default function GlobalOpportunityMapPage() {
                 aria-label="Select Origin Country"
                 value={selectedOrigin}
                 onChange={(e) => setSelectedOrigin(e.target.value)}
-                className={`h-9 max-w-[165px] rounded-xl border px-3 text-xs font-semibold focus:outline-none ${
+                className={`h-9 min-w-[155px] max-w-[215px] rounded-xl border px-3 text-xs font-semibold focus:outline-none ${
                   isDark
                     ? "border-white/15 bg-[#0F1D33] text-white"
-                    : "border-[rgba(15,29,51,0.1)] bg-[#F7F4EC] text-[var(--tc-ink)]"
+                    : "border-[rgba(15,29,51,0.12)] bg-[#F7F4EC] text-[var(--tc-ink)]"
                 }`}
               >
                 {(catalog?.countries || []).map((c) => (
@@ -450,110 +538,14 @@ export default function GlobalOpportunityMapPage() {
                 ))}
               </select>
             </div>
-
-            {/* Action Toolbar: Configuration, New Scenario, Compare, Gemini API, Theme Toggle, Export Report, New Analysis */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setConfigOpen(true)}
-                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-current/15 px-3 text-[11px] font-semibold hover:border-[#0D9488]"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-[#0D9488]" />
-                <span className="hidden xl:inline">Configuration</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setScenariosOpen(true)}
-                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-current/15 px-3 text-[11px] font-semibold hover:border-[#0D9488]"
-              >
-                <BookmarkPlus className="h-3.5 w-3.5 text-[#0D9488]" />
-                <span className="hidden xl:inline">New Scenario</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void openCompareModal()}
-                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-current/15 px-3 text-[11px] font-semibold hover:border-[#0D9488]"
-              >
-                <GitCompareArrows className="h-3.5 w-3.5 text-[#0D9488]" />
-                <span className="hidden xl:inline">Compare ({compareList.length}/4)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setGeminiModalOpen(true)}
-                title="Optional Gemini Deep Insight API Key"
-                aria-label="Configure Optional Gemini API Key"
-                className="tc-btn inline-flex h-9 items-center gap-1.5 border border-[#0D9488]/30 bg-[#0D9488]/10 px-2.5 text-[11px] font-semibold text-[#0D9488] hover:border-[#0D9488]"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span className="hidden 2xl:inline">Gemini</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-                aria-label="Toggle Light Ivory or Dark Command-Center Theme"
-                title={isDark ? "Switch to Warm Ivory Bento Mode" : "Switch to Dark Command-Center Mode"}
-                className="tc-btn inline-flex h-9 w-9 items-center justify-center border border-current/15 hover:border-[#0D9488]"
-              >
-                {isDark ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#0F1D33]" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => void openDecisionReport()}
-                disabled={!selectedIso3}
-                className="tc-btn inline-flex h-9 items-center gap-1.5 bg-[#0F1D33] px-3 text-[11px] font-semibold text-white hover:bg-[#14233C]"
-              >
-                <Download className="h-3.5 w-3.5 text-[#14B8A6]" />
-                <span className="hidden sm:inline">Export Report</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterMode("all");
-                  setSelectedIso3(null);
-                  void refetchOverview();
-                }}
-                className="tc-btn inline-flex h-9 items-center gap-1.5 bg-[#0D9488] px-3 text-[11px] font-semibold text-white hover:bg-[#0B7D73]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New Analysis</span>
-              </button>
-            </div>
           </div>
         </header>
 
-        {/* MIDDLE 3-COLUMN BENTO STAGE (Non-overlapping Left Panel | Dedicated #0F1D33 Globe Stage | Right Panel) */}
-        <div className="min-h-0 flex-1 flex gap-3 p-3 overflow-hidden relative">
-          {!expandedStage && (
-            <LeftAnalyticsPanel
-              theme={theme}
-              overview={overview || null}
-              loading={overviewLoading}
-              filterMode={filterMode}
-              onChangeFilter={setFilterMode}
-              selectedIso3={selectedIso3}
-              compareList={compareList}
-              onSelectCountry={handleSelectCountry}
-              onToggleCompare={handleToggleCompare}
-              user={user}
-              orgName={activeOrg?.name || "VA LOGISTICS"}
-              onLogout={logout}
-            />
-          )}
-
-          {/* Dedicated Rounded Deep-Navy 3D Globe / 2D Map Stage */}
-          <div className="relative min-w-0 min-h-0 flex-1 rounded-[22px] bg-[#0F1D33] border border-white/10 overflow-hidden shadow-[0_14px_34px_-10px_rgba(15,29,51,0.32)]">
-            {useFallbackMap ? (
-              <SatelliteFallbackMap
-                theme={theme}
-                origin={originObj}
-                countries={overview?.countries || []}
-                tradeArcs={overview?.trade_arcs || []}
-                selectedIso3={selectedIso3}
-                numIdToIso3={catalog?.num_id_to_iso3 || {}}
-                onHoverCountry={handleHoverCountry}
-                onSelectCountry={handleSelectCountry}
-              />
-            ) : (
+        {/* FULL-CANVAS 3D EARTH VIEWPORT WITH COLLAPSIBLE FLOATING DRAWERS */}
+        <div className="relative min-h-0 flex-1 mx-3 my-2 rounded-[22px] bg-[#070E1A] border border-white/10 overflow-hidden shadow-[0_16px_38px_-10px_rgba(15,29,51,0.34)]">
+          {/* Unobstructed Full-Width Earth & Instant 2D Map Canvas */}
+          <div className="absolute inset-0 z-0">
+            <div className={useFallbackMap ? "invisible pointer-events-none h-full w-full" : "h-full w-full"}>
               <PhotorealGlobe
                 theme={theme}
                 viewMode={viewMode}
@@ -567,43 +559,109 @@ export default function GlobalOpportunityMapPage() {
                 numIdToIso3={catalog?.num_id_to_iso3 || {}}
                 expandedStage={expandedStage}
                 onToggleExpandStage={() => setExpandedStage((v) => !v)}
+                leftInsetPx={globeLeftInsetPx}
+                rightInsetPx={globeRightInsetPx}
                 onHoverCountry={handleHoverCountry}
-                onSelectCountry={handleSelectCountry}
+                onSelectCountry={(iso) => {
+                  handleSelectCountry(iso);
+                  setRightDrawerOpen(true);
+                }}
                 onWebglUnavailable={() => setWebglUnavailable(true)}
               />
-            )}
+            </div>
 
-            {/* HOVER PEEK CARD (<150ms cursor tooltip / touch mini-sheet) */}
-            <HoverPeekCard
-              peek={hoverPeek}
-              position={hoverPos}
-              theme={theme}
-              onSelect={() => hoverPeek && handleSelectCountry(hoverPeek.iso3)}
-              onClose={() => {
-                setHoveredIso3(null);
-                setHoverPos(null);
-                setHoverPeek(null);
-              }}
-            />
+            {useFallbackMap && (
+              <div className="absolute inset-0 z-10">
+                <SatelliteFallbackMap
+                  theme={theme}
+                  origin={originObj}
+                  countries={overview?.countries || []}
+                  tradeArcs={overview?.trade_arcs || []}
+                  selectedIso3={selectedIso3}
+                  numIdToIso3={catalog?.num_id_to_iso3 || {}}
+                  onHoverCountry={handleHoverCountry}
+                  onSelectCountry={(iso) => {
+                    handleSelectCountry(iso);
+                    setRightDrawerOpen(true);
+                  }}
+                />
+              </div>
+            )}
           </div>
 
-          {!expandedStage && (
-            <RightIntelligencePanel
-              theme={theme}
-              detail={countryDetail || null}
-              loading={detailLoading}
-              activeTab={activeTab}
-              onChangeTab={setActiveTab}
-              compareList={compareList}
-              onToggleCompare={handleToggleCompare}
-              onOpenReport={() => void openDecisionReport()}
-              onOpenWhyScore={() => setWhyScoreOpen(true)}
-              onAskMusafir={(p) => void handleAskMusafir(p)}
-              onCloseMobileSelection={() => setSelectedIso3(null)}
-              isFollowingAlert={isFollowingAlert}
-              onToggleAlert={(act) => void handleToggleAlert(act)}
-            />
-          )}
+          {/* Left Collapsible Floating MARKET PULSE Drawer */}
+          <LeftAnalyticsPanel
+            open={effectiveLeftOpen}
+            onToggleOpen={() => {
+              if (expandedStage) {
+                setExpandedStage(false);
+                setLeftDrawerOpen(true);
+              } else {
+                setLeftDrawerOpen((v) => !v);
+              }
+            }}
+            theme={theme}
+            overview={overview || null}
+            loading={overviewLoading}
+            filterMode={filterMode}
+            onChangeFilter={setFilterMode}
+            selectedIso3={selectedIso3}
+            compareList={compareList}
+            onSelectCountry={(iso) => {
+              handleSelectCountry(iso);
+              setRightDrawerOpen(true);
+            }}
+            onToggleCompare={handleToggleCompare}
+            user={user}
+            orgName={activeOrg?.name || "VA LOGISTICS"}
+            onLogout={logout}
+          />
+
+          {/* Smart Floating Country Callout Card (stays strictly in open center zone) */}
+          <HoverPeekCard
+            peek={hoverPeek}
+            position={hoverPos}
+            theme={theme}
+            leftInsetPx={globeLeftInsetPx}
+            rightInsetPx={globeRightInsetPx}
+            onSelect={() => {
+              if (hoverPeek) {
+                handleSelectCountry(hoverPeek.iso3);
+                setRightDrawerOpen(true);
+              }
+            }}
+            onClose={() => {
+              setHoveredIso3(null);
+              setHoverPos(null);
+              setHoverPeek(null);
+            }}
+          />
+
+          {/* Right Collapsible Floating Destination Intelligence Drawer */}
+          <RightIntelligencePanel
+            open={effectiveRightOpen}
+            onToggleOpen={() => {
+              if (expandedStage) {
+                setExpandedStage(false);
+                setRightDrawerOpen(true);
+              } else {
+                setRightDrawerOpen((v) => !v);
+              }
+            }}
+            theme={theme}
+            detail={countryDetail || null}
+            loading={detailLoading}
+            activeTab={activeTab}
+            onChangeTab={setActiveTab}
+            compareList={compareList}
+            onToggleCompare={handleToggleCompare}
+            onOpenReport={() => void openDecisionReport()}
+            onOpenWhyScore={() => setWhyScoreOpen(true)}
+            onAskMusafir={(p) => void handleAskMusafir(p)}
+            onCloseMobileSelection={() => setSelectedIso3(null)}
+            isFollowingAlert={isFollowingAlert}
+            onToggleAlert={(act) => void handleToggleAlert(act)}
+          />
         </div>
 
         {/* BOTTOM DOCK (Non-overlapping Row 3: Compare Tray, MUSAFIR Command Bar, View Switcher, Timeline, Active Corridor) */}

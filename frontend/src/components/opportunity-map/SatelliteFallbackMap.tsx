@@ -42,19 +42,41 @@ export function SatelliteFallbackMap({
     // Equirectangular EPSG:4326 so bundled NASA Blue Marble aligns 1:1 with zero WebGL or external tile dependency
     const map = L.map(el, {
       crs: L.CRS.EPSG4326,
-      center: [22, 24],
-      zoom: 2,
-      minZoom: 1.5,
+      center: [22, 18],
+      zoom: 1.6,
+      minZoom: 1,
       maxZoom: 6,
+      maxBounds: [
+        [-90, -180],
+        [90, 180],
+      ],
+      maxBoundsViscosity: 0.9,
       zoomControl: false,
       attributionControl: false,
       worldCopyJump: false,
     });
 
-    L.imageOverlay("/assets/globe/day_4k.webp", [
-      [-90, -180],
-      [90, 180],
-    ]).addTo(map);
+    L.imageOverlay(
+      "/assets/globe/day_4k.webp",
+      [
+        [-90, -180],
+        [90, 180],
+      ],
+      { opacity: 1, errorOverlayUrl: "/assets/globe/day_2k.webp" }
+    ).addTo(map);
+
+    map.fitBounds([
+      [-72, -165],
+      [78, 170],
+    ]);
+
+    const t1 = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 60);
+    const resizeObs = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObs.observe(el);
 
     const group = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
@@ -96,8 +118,12 @@ export function SatelliteFallbackMap({
       .catch(() => {});
 
     return () => {
+      window.clearTimeout(t1);
+      resizeObs.disconnect();
       map.remove();
       mapInstanceRef.current = null;
+      layerGroupRef.current = null;
+      geoLayerRef.current = null;
     };
   }, [numIdToIso3]);
 

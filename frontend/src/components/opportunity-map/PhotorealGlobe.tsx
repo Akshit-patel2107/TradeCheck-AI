@@ -26,6 +26,8 @@ interface PhotorealGlobeProps {
   numIdToIso3: Record<string, string>;
   expandedStage: boolean;
   onToggleExpandStage: () => void;
+  leftInsetPx?: number;
+  rightInsetPx?: number;
   onHoverCountry: (iso3OrNull: string | null, nameHint: string | null, coords: { x: number; y: number } | null) => void;
   onSelectCountry: (iso3OrId: string, nameHint?: string) => void;
   onWebglUnavailable: () => void;
@@ -41,8 +43,8 @@ interface ParsedPolygon {
 
 const EARTH_RADIUS = 1.0;
 const MIN_RADIUS = 1.48;
-const MAX_RADIUS = 4.45;
-const DEFAULT_RADIUS = 2.75;
+const MAX_RADIUS = 4.65;
+const DEFAULT_RADIUS = 3.05;
 const DEFAULT_FOV = 40;
 const MIN_FOV = 32;
 const MAX_FOV = 48;
@@ -132,6 +134,8 @@ export function PhotorealGlobe({
   numIdToIso3,
   expandedStage,
   onToggleExpandStage,
+  leftInsetPx = 0,
+  rightInsetPx = 0,
   onHoverCountry,
   onSelectCountry,
   onWebglUnavailable,
@@ -156,6 +160,8 @@ export function PhotorealGlobe({
     origin,
     countries,
     tradeArcs,
+    leftInsetPx,
+    rightInsetPx,
   });
   stateRef.current = {
     theme,
@@ -167,6 +173,8 @@ export function PhotorealGlobe({
     origin,
     countries,
     tradeArcs,
+    leftInsetPx,
+    rightInsetPx,
   };
 
   const sceneRefs = useRef<{
@@ -979,6 +987,31 @@ export function PhotorealGlobe({
     domEl.addEventListener("dblclick", onDoubleClick);
 
     // ResizeObserver (throttled via RAF)
+    let curLeftInset = stateRef.current.leftInsetPx;
+    let curRightInset = stateRef.current.rightInsetPx;
+    let lastAppliedViewOffsetX = 0;
+
+    const applyCameraFrustumOffset = (w: number, h: number) => {
+      const openW = Math.max(240, w - curLeftInset - curRightInset);
+      const centerX = curLeftInset + openW * 0.5;
+      const offsetX = w * 0.5 - centerX;
+      if (Math.abs(offsetX) < 0.35 && curLeftInset < 0.5 && curRightInset < 0.5) {
+        if (Math.abs(lastAppliedViewOffsetX) >= 0.35) {
+          camera.clearViewOffset();
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          lastAppliedViewOffsetX = 0;
+        }
+        return;
+      }
+      if (Math.abs(offsetX - lastAppliedViewOffsetX) > 0.25) {
+        camera.setViewOffset(w, h, offsetX, 0, w, h);
+        lastAppliedViewOffsetX = offsetX;
+      }
+    };
+
+    applyCameraFrustumOffset(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+
     let resizeRaf = 0;
     const resizeObs = new ResizeObserver(() => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -987,6 +1020,8 @@ export function PhotorealGlobe({
         const w = Math.max(1, container.clientWidth);
         const h = Math.max(1, container.clientHeight);
         camera.aspect = w / h;
+        lastAppliedViewOffsetX = Number.NaN;
+        applyCameraFrustumOffset(w, h);
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
       });
@@ -1020,8 +1055,18 @@ export function PhotorealGlobe({
       if (isTabHidden || isOffscreen) return;
       elapsed += dt;
 
-      // Smooth exponential zoom & FOV interpolation
+      // Smooth exponential frustum offset, zoom & FOV interpolation
       const zoomLerp = 1 - Math.exp(-10 * dt);
+      const targetL = stateRef.current.leftInsetPx;
+      const targetR = stateRef.current.rightInsetPx;
+      if (Math.abs(curLeftInset - targetL) > 0.25 || Math.abs(curRightInset - targetR) > 0.25) {
+        curLeftInset += (targetL - curLeftInset) * zoomLerp;
+        curRightInset += (targetR - curRightInset) * zoomLerp;
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        applyCameraFrustumOffset(w, h);
+      }
+
       camSpherical.radius += (camSpherical.targetRadius - camSpherical.radius) * zoomLerp;
       if (Math.abs(camera.fov - camSpherical.targetFov) > 0.02) {
         camera.fov += (camSpherical.targetFov - camera.fov) * zoomLerp;
@@ -1167,18 +1212,19 @@ export function PhotorealGlobe({
         </div>
       )}
 
-      {/* Floating + / - / Reset Fit / Expand Scaling Control Cluster inside Globe Stage */}
+      {/* Floating + / - / Reset Fit / Expand Scaling Control Rail inside unobstructed canvas */}
       <div
         role="group"
         aria-label="Globe Scaling Controls"
-        className="absolute top-3 right-3 z-20 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0F1D33]/80 p-1.5 text-white backdrop-blur-md shadow-lg"
+        style={{ right: `${rightInsetPx > 0 ? rightInsetPx + 14 : 16}px` }}
+        className="absolute top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0F1D33]/85 p-1.5 text-white backdrop-blur-md shadow-xl transition-[right] duration-300"
       >
         <button
           type="button"
           onClick={() => sceneRefs.current.zoomBy?.(-0.32)}
           aria-label="Zoom in globe"
           title="Zoom In (+)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
           style={{ touchAction: "manipulation" }}
         >
           <Plus className="h-4 w-4" />
@@ -1188,7 +1234,7 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.zoomBy?.(0.32)}
           aria-label="Zoom out globe"
           title="Zoom Out (-)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
           style={{ touchAction: "manipulation" }}
         >
           <Minus className="h-4 w-4" />
@@ -1198,26 +1244,29 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.resetFit?.()}
           aria-label="Reset globe fit"
           title="Reset Fit (or double-click Earth)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
           style={{ touchAction: "manipulation" }}
         >
           <RotateCcw className="h-3.5 w-3.5 text-[#14B8A6]" />
         </button>
-        <div className="hidden lg:block my-0.5 h-px bg-white/12" />
+        <div className="hidden lg:block my-0.5 h-px bg-white/15" />
         <button
           type="button"
           onClick={onToggleExpandStage}
           aria-label={expandedStage ? "Compact globe stage" : "Expand globe focus view"}
           title={expandedStage ? "Compact Stage" : "Expand Focus View"}
-          className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/12 active:scale-95 transition-all"
+          className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
           style={{ touchAction: "manipulation" }}
         >
           {expandedStage ? <Minimize2 className="h-4 w-4 text-[#14B8A6]" /> : <Maximize2 className="h-4 w-4" />}
         </button>
       </div>
 
-      {/* Telemetry Badge Docked Cleanly Inside Stage Bottom-Left (No Dock Overlap!) */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden sm:flex items-center gap-2 rounded-full border border-white/12 bg-[#0F1D33]/78 px-3 py-1 text-[10px] font-mono text-white/80 backdrop-blur-md">
+      {/* Telemetry Badge Docked Cleanly in Unobstructed Bottom-Left Canvas */}
+      <div
+        style={{ left: `${leftInsetPx > 0 ? leftInsetPx + 14 : 16}px` }}
+        className="pointer-events-none absolute bottom-3 z-10 hidden sm:flex items-center gap-2 rounded-full border border-white/15 bg-[#0F1D33]/85 px-3 py-1 text-[10px] font-mono text-white/90 backdrop-blur-md transition-[left] duration-300"
+      >
         <span>NASA Blue &amp; Black Marble · {tierLabel}</span>
         <span>·</span>
         <span>FOV {DEFAULT_FOV}°</span>

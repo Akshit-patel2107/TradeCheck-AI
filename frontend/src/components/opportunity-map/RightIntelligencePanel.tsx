@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -9,6 +9,8 @@ import {
   Calculator,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   ExternalLink,
@@ -51,6 +53,8 @@ import type {
 } from "./types";
 
 interface RightIntelligencePanelProps {
+  open: boolean;
+  onToggleOpen: () => void;
   theme: MapTheme;
   detail: CountryDetailPayload | null;
   loading: boolean;
@@ -80,6 +84,8 @@ const TABS: { id: IntelligenceTabId; label: string }[] = [
 ];
 
 export function RightIntelligencePanel({
+  open,
+  onToggleOpen,
   theme,
   detail,
   loading,
@@ -95,6 +101,7 @@ export function RightIntelligencePanel({
   onToggleAlert,
 }: RightIntelligencePanelProps) {
   const isDark = theme === "dark";
+  const tabNavRef = useRef<HTMLElement | null>(null);
   const [snap, setSnap] = useState<"peek" | "half" | "full">("peek");
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [logSort, setLogSort] = useState<"cost" | "speed">("cost");
@@ -194,12 +201,12 @@ export function RightIntelligencePanel({
   }, [incoterm, tariffSlider, freightIdx, fxRate, volumeUnits, sellingPrice, detail]);
 
   const panelCls = isDark
-    ? "bg-[#14233C] border-white/12 text-white shadow-[0_16px_38px_rgba(0,0,0,0.45)]"
-    : "bg-[#FCFBF7] border-[rgba(15,29,51,0.08)] text-[var(--tc-ink)] shadow-[0_8px_24px_rgba(15,29,51,0.05)]";
+    ? "bg-[#0F1D33]/95 border-white/15 text-white backdrop-blur-xl shadow-[0_18px_44px_rgba(0,0,0,0.52)]"
+    : "bg-[#FCFBF7]/95 border-[rgba(15,29,51,0.12)] text-[#0F1D33] backdrop-blur-xl shadow-[0_18px_44px_-12px_rgba(15,29,51,0.24)]";
   const subCls = isDark
-    ? "bg-white/6 border-white/12"
-    : "bg-[#F7F4EC] border-[rgba(15,29,51,0.08)]";
-  const mutedCls = isDark ? "text-white/65" : "text-[var(--tc-ink-muted)]";
+    ? "bg-white/10 border-white/15"
+    : "bg-[#F7F4EC] border-[rgba(15,29,51,0.1)]";
+  const mutedCls = isDark ? "text-white/70" : "text-[#6C6961]";
 
   const exportChecklistPdf = async () => {
     if (!detail?.tariffs_rules) return;
@@ -310,7 +317,7 @@ export function RightIntelligencePanel({
                   <button
                     type="button"
                     onClick={onOpenWhyScore}
-                    className="tc-chip inline-flex items-center gap-1 bg-[#14B8A6]/18 px-2 py-0.5 font-mono text-[10px] font-bold text-[#14B8A6] hover:bg-[#14B8A6]/28"
+                    className="tc-chip inline-flex items-center gap-1 bg-[#14B8A6]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0D9488] hover:bg-[#14B8A6]/30"
                     title="Click to inspect weighted score formula & confidence"
                   >
                     Score {detail.score_bundle.score}
@@ -324,10 +331,23 @@ export function RightIntelligencePanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <span className={`tc-chip border border-current/15 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${mutedCls}`}>
               {detail.score_bundle.confidence}% conf
             </span>
+            <button
+              type="button"
+              onClick={onToggleOpen}
+              title="Collapse destination drawer"
+              aria-label="Collapse destination drawer"
+              className={`hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors ${
+                isDark
+                  ? "border-white/20 bg-white/10 text-white hover:border-[#14B8A6]"
+                  : "border-[rgba(15,29,51,0.16)] bg-[#F7F4EC] text-[#0F1D33] hover:border-[#0D9488]"
+              }`}
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
             {onCloseMobileSelection && (
               <button
                 type="button"
@@ -341,28 +361,54 @@ export function RightIntelligencePanel({
           </div>
         </div>
 
-        {/* 10 Horizontally Scrollable Tabs */}
-        <nav aria-label="Country Intelligence Sections" className="tc-scroll-contain mt-3 flex gap-1.5 overflow-x-auto pb-1">
-          {TABS.map((t) => {
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onChangeTab(t.id)}
-                className={`tc-chip tc-btn px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                  active
-                    ? "bg-[#0F1D33] text-white shadow-sm"
-                    : isDark
-                      ? "bg-white/8 text-white/75 hover:bg-white/15"
-                      : "bg-[#F7F4EC] border border-[rgba(15,29,51,0.08)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </nav>
+        {/* 10 Horizontally Scrollable Tabs with Smooth Nav Controls */}
+        <div className="mt-3 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => tabNavRef.current?.scrollBy({ left: -140, behavior: "smooth" })}
+            aria-label="Scroll tabs left"
+            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              isDark
+                ? "border-white/20 bg-white/10 text-white hover:border-[#14B8A6]"
+                : "border-[rgba(15,29,51,0.16)] bg-[#F7F4EC] text-[#0F1D33] hover:border-[#0D9488]"
+            }`}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <nav ref={tabNavRef} aria-label="Country Intelligence Sections" className="tc-scroll-contain flex flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {TABS.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onChangeTab(t.id)}
+                  className={`tc-chip tc-btn shrink-0 whitespace-nowrap px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? "bg-[#0F1D33] text-white shadow-sm"
+                      : isDark
+                        ? "bg-white/10 text-white/80 hover:bg-white/15"
+                        : "bg-[#F7F4EC] border border-[rgba(15,29,51,0.1)] text-[#0F1D33] hover:border-[#0D9488]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </nav>
+          <button
+            type="button"
+            onClick={() => tabNavRef.current?.scrollBy({ left: 140, behavior: "smooth" })}
+            aria-label="Scroll tabs right"
+            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              isDark
+                ? "border-white/20 bg-white/10 text-white hover:border-[#14B8A6]"
+                : "border-[rgba(15,29,51,0.16)] bg-[#F7F4EC] text-[#0F1D33] hover:border-[#0D9488]"
+            }`}
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Active Tab Content */}
@@ -454,7 +500,7 @@ export function RightIntelligencePanel({
                         <span
                           className={`tc-chip px-2 py-0.5 text-[10px] font-semibold ${
                             geminiInsight.sourceBadge === "Gemini Enriched"
-                              ? "bg-[#14B8A6]/18 text-[#0D9488]"
+                              ? "bg-[#14B8A6]/20 text-[#0D9488]"
                               : "bg-[#FBF3DF] text-[#78500D]"
                           }`}
                         >
@@ -633,8 +679,8 @@ export function RightIntelligencePanel({
                     <span
                       className={`tc-chip px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
                         detail.supply_gap.has_genuine_gap
-                          ? "bg-[#14B8A6]/18 text-[#14B8A6]"
-                          : "bg-amber-500/15 text-[#9C6812]"
+                          ? "bg-[#14B8A6]/20 text-[#0D9488]"
+                          : "bg-amber-500/20 text-[#9C6812]"
                       }`}
                     >
                       {detail.supply_gap.classification.replace(/_/g, " ")}
@@ -882,7 +928,7 @@ export function RightIntelligencePanel({
                 <div className={`rounded-2xl border p-3.5 space-y-2 ${subCls}`}>
                   <div className="flex items-center justify-between">
                     <span className="font-semibold">Landed Cost &amp; Margin ({liveCost.cost_basis})</span>
-                    <span className="tc-chip bg-[#14B8A6]/18 px-2 py-0.5 text-[10px] font-semibold text-[#14B8A6]">
+                    <span className="tc-chip bg-[#14B8A6]/20 px-2 py-0.5 text-[10px] font-semibold text-[#0D9488]">
                       {liveCost.risk_flag}
                     </span>
                   </div>
@@ -962,8 +1008,8 @@ export function RightIntelligencePanel({
                         <span
                           className={`tc-chip inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
                             ld.verified
-                              ? "bg-[#31876B]/18 text-[#14B8A6]"
-                              : "bg-amber-500/18 text-[#9C6812]"
+                              ? "bg-[#31876B]/20 text-[#168067]"
+                              : "bg-amber-500/20 text-[#9C6812]"
                           }`}
                         >
                           {ld.verified ? <ShieldCheck className="h-2.5 w-2.5" /> : <ShieldAlert className="h-2.5 w-2.5" />}
@@ -1021,10 +1067,10 @@ export function RightIntelligencePanel({
                       <span
                         className={`tc-chip px-2 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
                           item.impact === "red"
-                            ? "bg-[#C84F55]/18 text-[#C84F55]"
+                            ? "bg-[#C84F55]/20 text-[#B91C1C]"
                             : item.impact === "amber"
-                              ? "bg-amber-500/18 text-[#9C6812]"
-                              : "bg-[#31876B]/18 text-[#14B8A6]"
+                              ? "bg-amber-500/20 text-[#9C6812]"
+                              : "bg-[#31876B]/20 text-[#168067]"
                         }`}
                       >
                         {item.impact}
@@ -1061,7 +1107,7 @@ export function RightIntelligencePanel({
                         <p className={`text-[10px] ${mutedCls}`}>{src.metric}</p>
                         <p className={`font-mono text-[9px] ${mutedCls}`}>{src.source_id} · {src.vintage}</p>
                       </div>
-                      <span className="tc-chip bg-[#14B8A6]/18 px-2 py-0.5 font-mono text-[10px] font-bold text-[#14B8A6] shrink-0">
+                      <span className="tc-chip bg-[#14B8A6]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0D9488] shrink-0">
                         {src.confidence}%
                       </span>
                     </div>
@@ -1116,17 +1162,38 @@ export function RightIntelligencePanel({
 
   return (
     <>
-      {/* Desktop Right Bento Intelligence Panel */}
-      <aside
-        aria-label="Country Intelligence Contextual Panel"
-        className="hidden lg:flex w-[396px] xl:w-[436px] h-full min-h-0 shrink-0 flex-col z-20"
-      >
-        <div
-          className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border ${panelCls}`}
-        >
-          {contentBody}
+      {/* Desktop Right Collapsible Floating Drawer */}
+      {!open ? (
+        <div className="hidden lg:flex absolute top-3 right-3 z-20">
+          <button
+            type="button"
+            onClick={onToggleOpen}
+            title="Expand Destination Intelligence Drawer"
+            aria-label="Expand Destination Intelligence Drawer"
+            className={`tc-btn flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
+          >
+            <ChevronLeft className="h-3.5 w-3.5 opacity-75" />
+            <span>{detail?.flag || "🌐"}</span>
+            <span className="truncate max-w-[120px]">{detail?.name || "Inspect Market"}</span>
+            {detail?.score_bundle?.score != null && (
+              <span className="font-mono text-[11px] font-bold text-[#0D9488] tabular-nums">
+                {detail.score_bundle.score}
+              </span>
+            )}
+          </button>
         </div>
-      </aside>
+      ) : (
+        <aside
+          aria-label="Country Intelligence Contextual Panel"
+          className="hidden lg:flex absolute top-3 bottom-3 right-3 w-[368px] xl:w-[396px] shrink-0 flex-col z-20 transition-all duration-300"
+        >
+          <div
+            className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border ${panelCls}`}
+          >
+            {contentBody}
+          </div>
+        </aside>
+      )}
 
       {/* Mobile & Tablet Draggable-Snap Bottom Sheet (Peek / Half / Full) */}
       {(detail || loading) && (

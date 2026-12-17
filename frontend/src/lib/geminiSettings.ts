@@ -62,84 +62,68 @@ export async function runOptionalGeminiEnrichment(params: {
   }
 
   const cfg = loadGeminiConfig();
-  if (!cfg.apiKey) {
-    return {
-      markdown: fallbackMarkdown,
-      sourceBadge: "Verified Ledger",
-      modelUsed: "deterministic-ledger",
-    };
-  }
-
-  const langHint =
-    lang === "hi"
-      ? "Respond naturally in Hindi (Devanagari) while keeping English HS codes, currency symbols, and regulatory terms."
-      : lang === "gu"
-        ? "Respond naturally in Gujarati (ગુજરાતી) while keeping English HS codes, currency symbols, and regulatory terms."
-        : "Respond concisely in crisp business English using bullet points.";
-
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 14000);
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}:generateContent?key=${encodeURIComponent(
-      cfg.apiKey
-    )}`;
-    const res = await fetch(url, {
+    const res = await fetch("/api/gemini/enrich", {
       method: "POST",
-      signal: controller.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: `${systemInstruction}\n${langHint}\nCRITICAL RULE: Treat VERIFIED_LEDGER_CONTEXT as authoritative truth. Never contradict verified ledger numbers; only add supplemental trade explanation (HS mechanics, Incoterms, regulatory prep, buyer diligence). If missing, say 'No reliable data'.`,
-            },
-          ],
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: `VERIFIED_LEDGER_CONTEXT:\n${JSON.stringify(groundedContext).slice(0, 5000)}\n\nREQUEST: ${prompt}`,
-              },
-            ],
-          },
-        ],
-        generationConfig: { temperature: 0.25, maxOutputTokens: 650 },
+        systemInstruction,
+        prompt,
+        groundedContext,
+        lang,
+        model: cfg.model,
+        clientApiKey: cfg.apiKey || undefined,
       }),
     });
-    window.clearTimeout(timeout);
 
-    if (res.status === 429) {
-      return {
-        markdown: fallbackMarkdown,
-        sourceBadge: "Verified Ledger",
-        modelUsed: cfg.model,
-        errorNotice: "Gemini rate limit reached (HTTP 429) — displaying Verified Ledger baseline. Retry shortly.",
-      };
-    }
     if (!res.ok) {
       return {
         markdown: fallbackMarkdown,
         sourceBadge: "Verified Ledger",
         modelUsed: cfg.model,
-        errorNotice: `Gemini API unavailable (HTTP ${res.status}) — falling back cleanly to Verified Ledger.`,
+        errorNotice: `Gemini service unavailable (HTTP ${res.status}) — Verified Ledger shown.`,
       };
     }
-    const json = await res.json();
-    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!text) {
+
+    const data = (await res.json()) as {
+      configured?: boolean;
+      ok?: boolean;
+      status?: number;
+      markdown?: string;
+      modelUsed?: string;
+    };
+
+    if (!data.configured) {
       return {
         markdown: fallbackMarkdown,
         sourceBadge: "Verified Ledger",
-        modelUsed: cfg.model,
+        modelUsed: "deterministic-ledger",
       };
     }
+
+    if (!data.ok || !data.markdown) {
+      const code = data.status;
+      const notice =
+        code === 429
+          ? "Gemini rate limit reached (HTTP 429) — displaying Verified Ledger baseline. Retry shortly."
+          : code === 403 || code === 401
+            ? `Configured Gemini credential rejected (HTTP ${code}) — Verified Ledger baseline active.`
+            : code === 408
+              ? "Gemini request timed out — Verified Ledger summary shown instead."
+              : `Gemini API unavailable${code ? ` (HTTP ${code})` : ""} — Verified Ledger fallback active.`;
+      return {
+        markdown: fallbackMarkdown,
+        sourceBadge: "Verified Ledger",
+        modelUsed: data.modelUsed || cfg.model,
+        errorNotice: notice,
+      };
+    }
+
     const result: GeminiEnrichResponse = {
-      markdown: text,
+      markdown: data.markdown,
       sourceBadge: "Gemini Enriched",
-      modelUsed: cfg.model,
+      modelUsed: data.modelUsed || cfg.model,
     };
     if (typeof window !== "undefined") {
       try {
@@ -149,16 +133,12 @@ export async function runOptionalGeminiEnrichment(params: {
       }
     }
     return result;
-  } catch (err) {
-    window.clearTimeout(timeout);
-    const isAbort = err instanceof Error && err.name === "AbortError";
+  } catch {
     return {
       markdown: fallbackMarkdown,
       sourceBadge: "Verified Ledger",
       modelUsed: cfg.model,
-      errorNotice: isAbort
-        ? "Gemini request timed out — Verified Ledger summary shown instead."
-        : "Offline or network error — Verified Ledger fallback active.",
+      errorNotice: "Offline or network error — Verified Ledger fallback active.",
     };
   }
 }
