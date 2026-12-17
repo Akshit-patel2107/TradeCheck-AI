@@ -122,7 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("tc_sidebar_collapsed");
-      if (saved === "1" || (saved === null && window.innerWidth >= 768 && window.innerWidth < 1180)) {
+      if (saved === "1") {
         setCollapsed(true);
       }
     }
@@ -221,8 +221,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (pathname === "/app/musafir") {
     return (
-      <div className="min-h-[100dvh] w-full bg-[var(--tc-bg-outer)] p-0 sm:p-3 lg:p-4">
-        <div className="tc-shell mx-auto flex h-[100dvh] sm:h-[calc(100dvh-1.5rem)] lg:h-[calc(100dvh-2rem)] max-w-[1600px] overflow-hidden rounded-none sm:rounded-[24px]">
+      <div className="h-screen w-screen overflow-hidden bg-[var(--tc-bg-outer)] p-0 sm:p-3 lg:p-4">
+        <div className="tc-shell mx-auto flex h-full max-w-[1600px] overflow-hidden rounded-none sm:rounded-[24px]">
           {children}
         </div>
       </div>
@@ -272,162 +272,170 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--tc-bg-outer)] p-0 sm:p-3 lg:p-5">
-      {/* Large Floating 24px Shell Container */}
-      <div className="tc-shell mx-auto flex min-h-[100dvh] sm:min-h-[calc(100dvh-1.5rem)] lg:min-h-[calc(100dvh-2.5rem)] max-w-[1600px] overflow-x-clip rounded-none sm:rounded-[24px]">
-        {/* Mobile Sidebar Backdrop */}
-        {sidebarOpen && (
-          <div
-            className="fixed inset-0 z-40 bg-[var(--tc-navy)]/35 backdrop-blur-[2px] md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
+    <div className="h-screen w-screen overflow-hidden flex bg-[var(--tc-bg-outer)]">
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[var(--tc-navy)]/35 backdrop-blur-[2px] md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-        {/* Left Sidebar (~256px, collapsible to 72px icon rail on tablet/desktop) */}
-        <aside
-          aria-label="Workspace Navigation"
-          className={`fixed md:sticky top-0 inset-y-0 left-0 z-50 h-[100dvh] sm:h-[calc(100dvh-1.5rem)] lg:h-[calc(100dvh-2.5rem)] bg-[var(--tc-surface)]/95 border-r border-[var(--tc-border)] flex flex-col transition-all duration-200 shrink-0 sm:rounded-l-[24px] overflow-hidden ${
-            collapsed ? "md:w-[72px] w-[256px]" : "w-[256px]"
-          } ${sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
+      {/* Permanently Pinned Left Sidebar (w-64 full-height rail with top org card, scrollable nav, bottom user profile) */}
+      <aside
+        aria-label="Workspace Navigation"
+        className={`fixed md:static inset-y-0 left-0 z-50 h-full shrink-0 flex flex-col border-r border-[var(--tc-border)] bg-white transition-all duration-200 overflow-hidden ${
+          collapsed ? "w-64 md:w-[72px]" : "w-64"
+        } ${sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
+      >
+        {/* Top Pinned Brand Logo + Collapse Toggle */}
+        <div
+          className={`h-16 shrink-0 px-4 flex items-center border-b border-[var(--tc-border)] ${
+            collapsed ? "justify-center" : "justify-between"
+          }`}
         >
-          {/* Logo + Collapse Toggle */}
-          <div
-            className={`h-16 px-4 flex items-center border-b border-[var(--tc-border)] ${
-              collapsed ? "justify-center" : "justify-between"
-            }`}
-          >
-            {!collapsed && (
-              <Link href="/app" className="min-w-0">
-                <TradeCheckLogo />
-              </Link>
-            )}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={toggleCollapsed}
-                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--tc-border)] text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)] hover:text-[var(--tc-ink)] transition-colors"
-              >
-                {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                className="md:hidden p-1.5 rounded-full text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)]"
-                aria-label="Close navigation"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+          {!collapsed && (
+            <Link href="/app" className="min-w-0">
+              <TradeCheckLogo />
+            </Link>
+          )}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--tc-border)] text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)] hover:text-[var(--tc-ink)] transition-colors"
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="md:hidden p-1.5 rounded-full text-[var(--tc-ink-muted)] hover:bg-[var(--tc-surface-subtle)]"
+              aria-label="Close navigation"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
+        </div>
 
-          {/* Grouped Navigation */}
-          <nav className="tc-scroll-contain flex-1 overflow-y-auto px-3 pt-4 pb-6 space-y-4">
-            {NAV_GROUPS.map((grp) => (
-              <div key={grp.group}>
-                {!collapsed && (
-                  <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.13em] text-[var(--tc-ink-muted)]">
-                    {grp.group}
-                  </p>
-                )}
-                <div className="space-y-1">{grp.items.map(renderNavLink)}</div>
+        {/* Top Pinned Organisation Switcher Card */}
+        <div className="shrink-0 border-b border-[var(--tc-border)] p-3 bg-[var(--tc-surface-subtle)]/45">
+          {collapsed ? (
+            <div
+              title={`${activeOrg?.name || "Organisation"} (${activeOrg?.plan_tier || "FREE"})`}
+              className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--tc-navy)] font-mono text-xs font-semibold text-white"
+            >
+              {(activeOrg?.name || "T")[0]?.toUpperCase()}
+            </div>
+          ) : (
+            <div className="rounded-[14px] bg-[var(--tc-navy)] text-white px-3.5 py-2.5 shadow-[0_6px_16px_rgba(15,29,51,0.14)] border border-white/10">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <p
+                  title={activeOrg?.name || "Organisation"}
+                  className="min-w-0 flex-1 truncate text-xs font-semibold text-white"
+                >
+                  {activeOrg?.name || "Organisation"}
+                </p>
+                <span className="tc-chip bg-white/12 border border-white/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#5EEAD4] shrink-0">
+                  {activeOrg?.plan_tier || "FREE"}
+                </span>
               </div>
-            ))}
+              <p className="mt-0.5 text-[11px] capitalize text-white/75 truncate">
+                {(activeOrg?.role || "member").replace(/_/g, " ")}
+              </p>
+            </div>
+          )}
+        </div>
 
-            <div className="border-t border-[var(--tc-border)] pt-4">
+        {/* Independently Scrollable Navigation Menu */}
+        <nav className="tc-scroll-contain flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-4">
+          {NAV_GROUPS.map((grp) => (
+            <div key={grp.group}>
               {!collapsed && (
-                <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.13em] text-[var(--tc-ink-muted)]">
-                  WORKSPACE
+                <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.13em] text-[var(--tc-ink-muted)]">
+                  {grp.group}
                 </p>
               )}
-              <div className="space-y-1">
-                {SECONDARY_ITEMS.filter((item) => (item.href === "/app/admin" ? canAdmin : true)).map(renderNavLink)}
-              </div>
+              <div className="space-y-1">{grp.items.map(renderNavLink)}</div>
             </div>
-          </nav>
+          ))}
 
-          {/* Pinned Org Card & User Profile + Notification Bell */}
-          <div className="border-t border-[var(--tc-border)] p-3 space-y-2.5 bg-[var(--tc-surface-subtle)]/55">
-            {collapsed ? (
-              <div className="flex flex-col items-center gap-2">
-                <div
-                  title={`${activeOrg?.name || "Organisation"} (${activeOrg?.plan_tier || "FREE"})`}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface)] font-mono text-xs font-semibold text-[var(--tc-ink)]"
-                >
-                  {(activeOrg?.name || "T")[0]?.toUpperCase()}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNotifOpen((v) => !v)}
-                  aria-label="Toggle sidebar notifications"
-                  className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
-                >
-                  <Bell className="h-4 w-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-[var(--tc-red)] text-[9px] font-bold text-white flex items-center justify-center">
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
+          <div className="border-t border-[var(--tc-border)] pt-3.5">
+            {!collapsed && (
+              <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.13em] text-[var(--tc-ink-muted)]">
+                WORKSPACE
+              </p>
+            )}
+            <div className="space-y-1">
+              {SECONDARY_ITEMS.filter((item) => (item.href === "/app/admin" ? canAdmin : true)).map(renderNavLink)}
+            </div>
+          </div>
+        </nav>
+
+        {/* Bottom Pinned User Profile + Notification Bell */}
+        <div className="shrink-0 border-t border-[var(--tc-border)] p-3 bg-[var(--tc-surface-subtle)]/55">
+          {collapsed ? (
+            <div className="flex flex-col items-center gap-2">
+              <div
+                title={`${user.full_name} (${user.email})`}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[11px] font-semibold text-white"
+              >
+                {initials}
               </div>
-            ) : (
-              <>
-                <div className="rounded-[16px] bg-[var(--tc-navy)] text-white px-3.5 py-2.5 shadow-[0_8px_18px_rgba(15,29,51,0.16)] border border-white/10">
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <p
-                      title={activeOrg?.name || "Organisation"}
-                      className="min-w-0 flex-1 truncate text-xs font-semibold text-white"
-                    >
-                      {activeOrg?.name || "Organisation"}
-                    </p>
-                    <span className="tc-chip bg-white/12 border border-white/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#5EEAD4] shrink-0">
-                      {activeOrg?.plan_tier || "FREE"}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] capitalize text-white/75 truncate">
-                    {(activeOrg?.role || "member").replace(/_/g, " ")}
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Toggle sidebar notifications"
+                className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-[var(--tc-red)] text-[9px] font-bold text-white flex items-center justify-center">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[11px] font-semibold text-white shrink-0">
+                  {initials}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p title={user.full_name} className="truncate text-xs font-semibold text-[var(--tc-ink)]">
+                    {user.full_name}
+                  </p>
+                  <p title={user.email} className="truncate text-[10px] text-[var(--tc-ink-muted)]">
+                    {user.email}
                   </p>
                 </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Open notifications"
+                title="Notifications"
+                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)] transition-colors"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-3.5 px-1 rounded-full bg-[var(--tc-red)] text-[9px] font-semibold text-white flex items-center justify-center tabular-nums">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
 
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[11px] font-semibold text-white shrink-0">
-                      {initials}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p title={user.full_name} className="truncate text-xs font-semibold text-[var(--tc-ink)]">
-                        {user.full_name}
-                      </p>
-                      <p title={user.email} className="truncate text-[10px] text-[var(--tc-ink-muted)]">
-                        {user.email}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setNotifOpen((v) => !v)}
-                    aria-label="Open notifications"
-                    title="Notifications"
-                    className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)] transition-colors"
-                  >
-                    <Bell className="h-3.5 w-3.5" />
-                    {unreadCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-3.5 px-1 rounded-full bg-[var(--tc-red)] text-[9px] font-semibold text-white flex items-center justify-center">
-                        {unreadCount}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </aside>
-
-        {/* Main Workspace Column */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Top Bar */}
-          <header className="h-16 bg-[var(--tc-surface)]/90 backdrop-blur-md border-b border-[var(--tc-border)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-30 sm:rounded-tr-[24px]">
+      {/* Main Workspace Column (Viewport-Locked Container; Only <main> Scrolls) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--tc-bg)]">
+        {/* Top Bar */}
+        <header className="h-16 shrink-0 bg-[var(--tc-surface)]/95 backdrop-blur-md border-b border-[var(--tc-border)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 z-30">
             {/* Left: Breadcrumb */}
             <div className="flex items-center gap-2 shrink-0 min-w-0">
               <button
@@ -470,7 +478,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* Right: Org Switcher + Quick Add + Bell + Help + User Chip */}
-            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">
               <button
                 type="button"
                 onClick={() => setMobileSearchOpen((v) => !v)}
@@ -491,7 +499,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       switchOrganisation(e.target.value);
                       qc.invalidateQueries();
                     }}
-                    className="bg-transparent text-[11px] sm:text-xs font-semibold text-[var(--tc-ink)] max-w-[82px] sm:max-w-[150px] truncate focus:outline-none"
+                    className="bg-transparent text-[11px] sm:text-xs font-semibold text-[var(--tc-ink)] max-w-[82px] sm:max-w-[140px] truncate focus:outline-none"
                   >
                     {organisations.map((org) => (
                       <option key={org.id} value={org.id}>
@@ -539,7 +547,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               {/* User Chip + Circular Logout */}
               <div className="flex items-center gap-1.5 sm:gap-2 pl-1.5 sm:pl-2 border-l border-[var(--tc-border)] shrink-0">
-                <div className="hidden xl:flex h-10 max-w-[204px] items-center gap-2 rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] pl-1.5 pr-3">
+                <div className="hidden xl:flex h-10 max-w-[196px] items-center gap-2 rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface)] pl-1.5 pr-3">
                   <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[10px] font-semibold text-white">
                     {initials}
                   </div>
@@ -641,7 +649,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Mobile Search Bar */}
           {mobileSearchOpen && (
-            <div className="sm:hidden bg-[var(--tc-surface)] border-b border-[var(--tc-border)] px-4 py-2.5">
+            <div className="sm:hidden shrink-0 bg-[var(--tc-surface)] border-b border-[var(--tc-border)] px-4 py-2.5">
               <form
                 onSubmit={(e) => {
                   handleGlobalSearch(e);
@@ -660,35 +668,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          {/* Main Page Content */}
-          <main className="tc-enter tc-scroll-contain flex-1 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-24 max-w-[1400px] w-full mx-auto">
-            {!user.email_verified && !emailBannerDismissed && (
-              <div className="mb-6 px-4 py-2.5 rounded-[14px] sm:rounded-full bg-[var(--tc-cream)] border border-[var(--tc-cream-strong)] flex flex-wrap items-center justify-between gap-2 text-xs text-[#78500D]">
-                <span className="min-w-0 flex-1 break-words leading-relaxed">
-                  Your work email (<span className="font-mono">{user.email}</span>) is pending verification.
-                </span>
-                <div className="flex items-center gap-3 ml-auto shrink-0">
-                  <Link
-                    href="/verify-email"
-                    className="inline-flex items-center gap-1 whitespace-nowrap font-semibold underline hover:text-[var(--tc-ink)]"
-                  >
-                    Verify Email Now <ChevronRight className="h-3.5 w-3.5" />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setEmailBannerDismissed(true)}
-                    aria-label="Dismiss verification banner"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-black/5 text-[#78500D]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+          {/* Independently Scrollable Main Page Content */}
+          <main className="tc-enter tc-scroll-contain flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden px-4 pt-5 pb-24 sm:px-6 sm:pt-6 sm:pb-24 lg:px-8 lg:pt-7 lg:pb-24">
+            <div className="mx-auto w-full max-w-[1440px] min-w-0">
+              {!user.email_verified && !emailBannerDismissed && (
+                <div className="mb-6 px-4 py-2.5 rounded-[14px] sm:rounded-full bg-[var(--tc-cream)] border border-[var(--tc-cream-strong)] flex flex-wrap items-center justify-between gap-2 text-xs text-[#78500D]">
+                  <span className="min-w-0 flex-1 break-words leading-relaxed">
+                    Your work email (<span className="font-mono">{user.email}</span>) is pending verification.
+                  </span>
+                  <div className="flex items-center gap-3 ml-auto shrink-0">
+                    <Link
+                      href="/verify-email"
+                      className="inline-flex items-center gap-1 whitespace-nowrap font-semibold underline hover:text-[var(--tc-ink)]"
+                    >
+                      Verify Email Now <ChevronRight className="h-3.5 w-3.5" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setEmailBannerDismissed(true)}
+                      aria-label="Dismiss verification banner"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-black/5 text-[#78500D]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-            {children}
+              )}
+              {children}
+            </div>
           </main>
         </div>
-      </div>
 
       {/* Mobile Bottom Navigation */}
       <nav

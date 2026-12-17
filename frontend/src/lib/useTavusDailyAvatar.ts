@@ -214,9 +214,7 @@ export function useTavusDailyAvatar(options: UseTavusDailyAvatarOptions = {}) {
 
       if (data.fallback) {
         setStatus("fallback");
-        setStatusNote(
-          "Tavus API key not configured in .env.local — voice assistant fallback active."
-        );
+        setStatusNote("Avatar offline · Voice & Text active");
         return;
       }
 

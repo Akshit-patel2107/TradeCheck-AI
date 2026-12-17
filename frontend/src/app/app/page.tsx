@@ -8,13 +8,12 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  ArrowUpRight,
+  BarChart3,
   CheckCircle2,
   Coins,
   FileText,
   FolderPlus,
   Loader2,
-  Mic,
   MoreHorizontal,
   Search,
   ShieldAlert,
@@ -202,15 +201,19 @@ export default function DashboardOverviewPage() {
           .join(" · ")
       : "USD 0";
 
+  const monthlyTrends = analytics?.monthly_trends || [];
+  const hasCalibratedTrends = monthlyTrends.length >= 2;
+  const latestTrend = monthlyTrends[monthlyTrends.length - 1];
+
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Screen 1 Header */}
-      <div className="flex flex-col gap-4 pb-1 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-4 pb-1 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--tc-teal)]">
             COMMAND CENTRE
           </p>
-          <h1 className="mt-1 text-2xl font-light leading-tight tracking-[-0.025em] text-[var(--tc-ink)] sm:text-[32px]">
+          <h1 className="mt-1 text-2xl font-light leading-tight tracking-[-0.025em] text-[var(--tc-ink)] sm:text-[30px]">
             Trade Verification &amp; Risk Overview
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--tc-ink-muted)] truncate" title={activeOrg?.name || ""}>
@@ -219,7 +222,7 @@ export default function DashboardOverviewPage() {
         </div>
 
         {canWrite && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={handleLoadDemo}
@@ -248,54 +251,62 @@ export default function DashboardOverviewPage() {
         </BannerAlert>
       )}
 
-      {/* Hero Row: Ref 2 Gradient Hero Card + Side Highlight Gauge Card */}
+      {/* Top Summary Area (8-col Hero Overview + 4-col Verification Readiness & Alert Summary) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Hero Card (8 cols) */}
+        {/* Hero Overview Card (8 cols) */}
         <div
-          className="lg:col-span-8 relative flex flex-col justify-between overflow-hidden rounded-[20px] p-6 pb-16 sm:p-7 sm:pb-14 text-white shadow-[0_14px_34px_-10px_rgba(15,29,51,0.34)]"
+          className="lg:col-span-8 min-w-0 flex flex-col justify-between gap-5 rounded-[20px] p-6 text-white shadow-[0_14px_34px_-10px_rgba(15,29,51,0.34)]"
           style={{
-            background: "linear-gradient(125deg, #0F1D33 0%, #14233C 56%, #0D9488 100%)",
+            background: "linear-gradient(125deg, #0F1D33 0%, #14233C 58%, #0D9488 100%)",
           }}
         >
-          <div className="relative z-10 flex flex-col justify-between h-full gap-6 sm:flex-row sm:items-center">
-            <div className="min-w-0 space-y-5">
-              <div>
-                <p className="text-xs font-medium text-white/85">Total Transactions</p>
-                <div className="mt-1 text-[44px] sm:text-[56px] font-semibold leading-none tracking-[-0.03em] tabular-nums">
-                  <CountUpNumber value={totalTx} />
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-white/80">Total Transactions</p>
+              <div className="mt-1.5 text-[42px] sm:text-[52px] font-semibold leading-none tracking-[-0.03em] tabular-nums">
+                <CountUpNumber value={totalTx} />
+              </div>
+            </div>
+
+            <Link
+              href="/app/transactions"
+              className="tc-btn inline-flex min-h-[40px] items-center gap-2 rounded-full bg-white/12 hover:bg-white/20 px-4 py-2 text-xs font-semibold text-white border border-white/18 backdrop-blur-sm transition-colors"
+            >
+              <span>View all transactions</span>
+              <ArrowRight className="h-3.5 w-3.5 text-[var(--tc-teal-bright)]" />
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap gap-3 min-w-0">
+              <div className="flex items-center gap-3 rounded-[14px] bg-white/12 backdrop-blur-sm border border-white/15 px-4 py-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-[var(--tc-teal-bright)]">
+                  <FileText className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-white/80 whitespace-nowrap">Docs Processed</p>
+                  <p className="text-base font-semibold tabular-nums">
+                    <CountUpNumber value={docsProcessed} />
+                  </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-3">
-                <div className="flex items-center gap-3 rounded-[14px] bg-white/12 backdrop-blur-sm border border-white/15 px-4 py-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-[var(--tc-teal-bright)]">
-                    <FileText className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[11px] text-white/80 whitespace-nowrap">Docs Processed</p>
-                    <p className="text-sm font-semibold tabular-nums">
-                      <CountUpNumber value={docsProcessed} />
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 rounded-[14px] bg-white/12 backdrop-blur-sm border border-white/15 px-4 py-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-[var(--tc-teal-bright)]">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[11px] text-white/80 whitespace-nowrap">Verifications Done</p>
-                    <p className="text-sm font-semibold tabular-nums">
-                      <CountUpNumber value={verificationsDone} />
-                    </p>
-                  </div>
+              <div className="flex items-center gap-3 rounded-[14px] bg-white/12 backdrop-blur-sm border border-white/15 px-4 py-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-[var(--tc-teal-bright)]">
+                  <CheckCircle2 className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-white/80 whitespace-nowrap">Verifications Done</p>
+                  <p className="text-base font-semibold tabular-nums">
+                    <CountUpNumber value={verificationsDone} />
+                  </p>
                 </div>
               </div>
             </div>
 
-            {/* Abstract Trade-Route Vector Graphic */}
-            <div className="hidden sm:flex shrink-0 items-center justify-center pr-2 pb-4" aria-hidden="true">
-              <svg width="200" height="122" viewBox="0 0 210 130" fill="none" className="opacity-90">
+            {/* Decorative Trade-Route Vector (Hidden below xl to prevent crowding) */}
+            <div className="hidden xl:flex shrink-0 items-center justify-center" aria-hidden="true">
+              <svg width="170" height="92" viewBox="0 0 210 130" fill="none" className="opacity-85">
                 <path
                   d="M24 98 C65 38, 128 104, 182 32"
                   stroke="rgba(255,255,255,0.45)"
@@ -315,32 +326,23 @@ export default function DashboardOverviewPage() {
               </svg>
             </div>
           </div>
-
-          {/* Notched Corner CTA Button */}
-          <Link
-            href="/app/transactions"
-            className="tc-btn absolute bottom-0 right-0 z-20 inline-flex min-h-[42px] items-center gap-2 rounded-none rounded-tl-[18px] rounded-br-[20px] bg-[var(--tc-navy-deep)]/90 hover:bg-[var(--tc-navy-deep)] px-5 py-2.5 text-xs font-semibold text-white border-t border-l border-white/15 transition-colors"
-          >
-            View all transactions
-            <ArrowRight className="h-4 w-4 text-[var(--tc-teal-bright)]" />
-          </Link>
         </div>
 
-        {/* Side Highlight Card with Semicircular Gauge (4 cols) */}
+        {/* Side Highlight Card with Semicircular Gauge & Critical Discrepancy Summary (4 cols) */}
         <div
-          className="lg:col-span-4 rounded-[20px] border border-[var(--tc-cream-strong)] p-6 flex h-full flex-col justify-between gap-4 shadow-[0_8px_24px_rgba(15,29,51,0.05)]"
+          className="lg:col-span-4 min-w-0 rounded-[20px] border border-[var(--tc-cream-strong)] p-6 flex h-full flex-col justify-between gap-4 shadow-[0_8px_24px_rgba(15,29,51,0.05)]"
           style={{
             background: "linear-gradient(155deg, #FCFBF7 0%, #FBF3DF 60%, #F5E7C4 100%)",
           }}
         >
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-[var(--tc-ink-muted)]">Verification Score</p>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
-                <span className="text-[38px] sm:text-[40px] font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
+                <span className="text-[36px] sm:text-[40px] font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
                   <CountUpNumber value={readinessScore} suffix="%" />
                 </span>
-                <span className="tc-chip bg-[#FCFBF7]/85 border border-[var(--tc-amber)]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#78500D] tabular-nums">
+                <span className="tc-chip bg-[#FCFBF7]/90 border border-[var(--tc-amber)]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#78500D] tabular-nums">
                   {verificationsDone}/{totalTx}
                 </span>
               </div>
@@ -359,11 +361,11 @@ export default function DashboardOverviewPage() {
           </p>
 
           <Link
-            href="/app/musafir"
-            className="flex min-h-[44px] items-center justify-between gap-3 rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface)] px-4 py-2.5 shadow-sm hover:border-[var(--tc-teal)] transition-colors"
+            href="/app/verification"
+            className="flex min-h-[42px] items-center justify-between gap-3 rounded-[14px] border border-[var(--tc-border)] bg-[var(--tc-surface)] px-4 py-2 shadow-sm hover:border-[var(--tc-teal)] transition-colors"
           >
-            <span className="min-w-0 truncate text-xs font-medium text-[var(--tc-ink-body)]">
-              Explain findings with <strong className="text-[var(--tc-ink)]">MUSAFIR AI</strong>
+            <span className="min-w-0 text-xs font-semibold text-[var(--tc-ink)]">
+              Review flagged findings
             </span>
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--tc-amber)] text-white shrink-0">
               <ArrowRight className="h-3.5 w-3.5" />
@@ -401,7 +403,7 @@ export default function DashboardOverviewPage() {
         </SurfaceCard>
       )}
 
-      {/* Ref 1 KPI Row: 4 Inline Stats with crisp hairline dividers */}
+      {/* Primary KPI Strip: 4 Aligned Tiles */}
       <div className="tc-card overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--tc-border)]">
         {[
           { label: "Total Transactions", value: totalTx, icon: Activity, href: "/app/transactions" },
@@ -414,13 +416,13 @@ export default function DashboardOverviewPage() {
             <Link
               key={stat.label}
               href={stat.href}
-              className="group flex flex-col justify-between bg-[var(--tc-surface)] p-5 hover:bg-[var(--tc-surface-subtle)] transition-colors"
+              className="group min-w-0 flex flex-col justify-between bg-[var(--tc-surface)] p-5 hover:bg-[var(--tc-surface-subtle)] transition-colors"
             >
               <div className="flex items-center gap-2 text-xs font-medium text-[var(--tc-ink-muted)] min-w-0">
                 <Icon className="h-4 w-4 shrink-0 text-[var(--tc-teal)]" />
-                <span className="truncate" title={stat.label}>{stat.label}</span>
+                <span className="leading-snug">{stat.label}</span>
               </div>
-              <div className="mt-3 text-[34px] sm:text-[40px] font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
+              <div className="mt-3 text-[32px] sm:text-[38px] font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
                 <CountUpNumber value={stat.value} />
               </div>
             </Link>
@@ -428,204 +430,230 @@ export default function DashboardOverviewPage() {
         })}
       </div>
 
-      {/* Bento Grid: 3-Column Desktop Layout (Finance, Shipments, Risk & Approvals + Trends & MUSAFIR) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
-        {/* Finance & Recovery */}
-        <Link href="/app/finance" className="tc-card tc-card-lift p-6 flex h-full flex-col justify-between gap-4">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-[var(--tc-ink)]">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-teal-soft)] text-[var(--tc-teal)]">
-                <Coins className="h-4 w-4" />
-              </span>
-              <span className="truncate">Finance &amp; Recovery</span>
-            </span>
-            <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tc-red)] tabular-nums">
-              {commandCenter?.finance?.overdue_invoices ?? 0} overdue
-            </span>
-          </div>
-          <div className="min-w-0">
-            <p
-              title={outstandingStr}
-              className="truncate text-xl sm:text-2xl font-semibold tracking-tight text-[var(--tc-ink)] tabular-nums"
+      {/* Balanced 12-Column Workspace Grid: 8-Col Operational Modules & Trends + 4-Col Audit Rail */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left Main Workspace (8 cols) */}
+        <div className="lg:col-span-8 min-w-0 flex flex-col gap-5">
+          {/* Operational Cards Row */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+            {/* Finance & Recovery */}
+            <Link
+              href="/app/finance"
+              className="tc-card tc-card-lift min-w-0 p-5 flex h-full flex-col justify-between gap-4"
             >
-              {outstandingStr}
-            </p>
-            <p className="mt-1 truncate text-xs text-[var(--tc-ink-muted)] tabular-nums">
-              {commandCenter?.finance?.total_receivables ?? 0} receivable invoice(s) tracked
-            </p>
-          </div>
-        </Link>
-
-        {/* Shipments */}
-        <Link href="/app/shipments" className="tc-card tc-card-lift p-6 flex h-full flex-col justify-between gap-4">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-[var(--tc-ink)]">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]">
-                <Ship className="h-4 w-4" />
-              </span>
-              <span className="truncate">Shipments</span>
-            </span>
-            <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D] tabular-nums">
-              {shipDelayed} delayed
-            </span>
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-[var(--tc-ink)] tabular-nums">
-              {shipTotal} total · {shipTransit} in transit · {shipDelivered} delivered
-            </p>
-            {/* Mini Status Progress Bar */}
-            <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-[var(--tc-surface-subtle)]">
-              <div
-                className="bg-[var(--tc-green)] transition-all duration-300"
-                style={{ width: `${(shipDelivered / shipDenom) * 100}%` }}
-              />
-              <div
-                className="bg-[var(--tc-blue)] transition-all duration-300"
-                style={{ width: `${(shipTransit / shipDenom) * 100}%` }}
-              />
-              <div
-                className="bg-[var(--tc-red)] transition-all duration-300"
-                style={{ width: `${(shipDelayed / shipDenom) * 100}%` }}
-              />
-            </div>
-          </div>
-        </Link>
-
-        {/* Risk & Approvals */}
-        <Link
-          href="/app/operations"
-          className="tc-card tc-card-lift md:col-span-2 lg:col-span-1 p-6 flex h-full flex-col justify-between gap-4"
-        >
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-[var(--tc-ink)]">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-red-soft)] text-[var(--tc-red)]">
-                <ShieldAlert className="h-4 w-4" />
-              </span>
-              <span className="truncate">Risk &amp; Approvals</span>
-            </span>
-            <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D] tabular-nums">
-              {commandCenter?.risk_and_actions?.pending_approvals ?? 0} pending
-            </span>
-          </div>
-          <div className="min-w-0">
-            <p className="text-2xl font-semibold tracking-tight text-[var(--tc-ink)] tabular-nums">
-              {commandCenter?.risk_and_actions?.open_risk_alerts ?? 0} alerts
-            </p>
-            <p className="mt-1 truncate text-xs text-[var(--tc-ink-muted)] tabular-nums">
-              {commandCenter?.risk_and_actions?.open_operational_tasks ?? 0} operational task(s) open
-            </p>
-          </div>
-        </Link>
-
-        {/* Trends Chart (2 cols) */}
-        <SurfaceCard
-          className="md:col-span-2"
-          title="Monthly Processing Trends"
-          subtitle={kpis?.verification_accuracy_note}
-          action={
-            kpis?.average_processing_ms !== null &&
-            kpis?.average_processing_ms !== undefined && (
-              <span className="tc-chip border border-[var(--tc-teal)]/30 bg-[var(--tc-teal-soft)] px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--tc-teal)]">
-                Avg Extraction: {kpis.average_processing_ms} ms
-              </span>
-            )
-          }
-        >
-          <div className="h-56">
-            {analytics?.monthly_trends && analytics.monthly_trends.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={analytics.monthly_trends} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="tcDocsFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0D9488" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#0D9488" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="tcFindingsFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#B91C1C" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#B91C1C" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#D6D1C4" strokeOpacity={0.5} vertical={false} />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6C6961" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "#6C6961" }} allowDecimals={false} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 14,
-                      background: "#FCFBF7",
-                      border: "1px solid rgba(15,29,51,0.1)",
-                      boxShadow: "0 8px 24px rgba(15,29,51,0.08)",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
-                  <Area
-                    type="monotone"
-                    dataKey="documents"
-                    name="Documents Processed"
-                    stroke="#0D9488"
-                    strokeWidth={2.2}
-                    fillOpacity={1}
-                    fill="url(#tcDocsFill)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="findings"
-                    name="Findings Flagged"
-                    stroke="#B91C1C"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#tcFindingsFill)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full flex items-center justify-center text-xs text-[var(--tc-ink-muted)]">
-                No monthly trend records yet.
-              </div>
-            )}
-          </div>
-        </SurfaceCard>
-
-        {/* Right Column: Ask MUSAFIR AI Dark Card + Recent Audit Activity */}
-        <div className="md:col-span-2 lg:col-span-1 flex flex-col gap-5">
-          <Link
-            href="/app/musafir"
-            className="tc-card tc-card-lift p-6 text-white flex items-center justify-between gap-4 border border-white/10"
-            style={{ background: "linear-gradient(135deg, #0F1D33 0%, #14233C 100%)" }}
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--tc-teal)] text-white shrink-0">
-                <Mic className="h-5 w-5" />
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-[var(--tc-ink)]">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-teal-soft)] text-[var(--tc-teal)]">
+                    <Coins className="h-4 w-4" />
+                  </span>
+                  <span className="leading-snug">Finance &amp; Recovery</span>
+                </span>
+                <span className="tc-chip shrink-0 bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tc-red)] tabular-nums">
+                  {commandCenter?.finance?.overdue_invoices ?? 0} overdue
+                </span>
               </div>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">Ask MUSAFIR AI</p>
-                <p className="truncate text-xs text-white/80 mt-0.5">
-                  Voice &amp; trade intelligence in EN / HI / GU
+                <p
+                  title={outstandingStr}
+                  className="truncate text-xl font-semibold tracking-tight text-[var(--tc-ink)] tabular-nums"
+                >
+                  {outstandingStr}
+                </p>
+                <p className="mt-1 text-xs text-[var(--tc-ink-muted)] tabular-nums">
+                  {commandCenter?.finance?.total_receivables ?? 0} receivable invoice(s) tracked
                 </p>
               </div>
-            </div>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white shrink-0">
-              <ArrowUpRight className="h-4 w-4" />
-            </span>
-          </Link>
+            </Link>
 
-          <SurfaceCard title="Recent Audit Activity" className="flex-1">
-            <div className="tc-scroll-contain space-y-2.5 max-h-40 overflow-y-auto pr-1">
+            {/* Shipments */}
+            <Link
+              href="/app/shipments"
+              className="tc-card tc-card-lift min-w-0 p-5 flex h-full flex-col justify-between gap-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-[var(--tc-ink)]">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]">
+                    <Ship className="h-4 w-4" />
+                  </span>
+                  <span className="leading-snug">Shipments</span>
+                </span>
+                <span className="tc-chip shrink-0 bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D] tabular-nums">
+                  {shipDelayed} delayed
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold leading-snug text-[var(--tc-ink)] tabular-nums">
+                  {shipTotal} total · {shipTransit} transit · {shipDelivered} delivered
+                </p>
+                <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-[var(--tc-surface-subtle)]">
+                  <div
+                    className="bg-[var(--tc-green)] transition-all duration-300"
+                    style={{ width: `${(shipDelivered / shipDenom) * 100}%` }}
+                  />
+                  <div
+                    className="bg-[var(--tc-blue)] transition-all duration-300"
+                    style={{ width: `${(shipTransit / shipDenom) * 100}%` }}
+                  />
+                  <div
+                    className="bg-[var(--tc-red)] transition-all duration-300"
+                    style={{ width: `${(shipDelayed / shipDenom) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </Link>
+
+            {/* Risk & Approvals */}
+            <Link
+              href="/app/operations"
+              className="tc-card tc-card-lift min-w-0 p-5 flex h-full flex-col justify-between gap-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <span className="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-[var(--tc-ink)]">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-red-soft)] text-[var(--tc-red)]">
+                    <ShieldAlert className="h-4 w-4" />
+                  </span>
+                  <span className="leading-snug">Risk &amp; Approvals</span>
+                </span>
+                <span className="tc-chip shrink-0 bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D] tabular-nums">
+                  {commandCenter?.risk_and_actions?.pending_approvals ?? 0} pending
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-xl font-semibold tracking-tight text-[var(--tc-ink)] tabular-nums">
+                  {commandCenter?.risk_and_actions?.open_risk_alerts ?? 0} alerts
+                </p>
+                <p className="mt-1 text-xs text-[var(--tc-ink-muted)] tabular-nums">
+                  {commandCenter?.risk_and_actions?.open_operational_tasks ?? 0} operational task(s) open
+                </p>
+              </div>
+            </Link>
+          </div>
+
+          {/* Monthly Processing Trends: Compact Calibration Banner OR Height-Constrained Calibrated Chart */}
+          <SurfaceCard
+            title="Monthly Processing Trends"
+            subtitle={
+              hasCalibratedTrends
+                ? "Verified documents and flagged discrepancies over time"
+                : "Monthly baseline activity & verification calibration"
+            }
+            action={
+              <div className="flex items-center gap-2">
+                {kpis?.average_processing_ms !== null &&
+                  kpis?.average_processing_ms !== undefined && (
+                    <span className="tc-chip border border-[var(--tc-teal)]/30 bg-[var(--tc-teal-soft)] px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--tc-teal)] tabular-nums">
+                      Avg Extraction: {kpis.average_processing_ms} ms
+                    </span>
+                  )}
+                <Link
+                  href="/app/analytics"
+                  className="tc-chip border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-teal)]"
+                >
+                  Full Analytics
+                </Link>
+              </div>
+            }
+          >
+            {hasCalibratedTrends ? (
+              <div className="h-[240px] min-h-[220px] max-h-[280px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={monthlyTrends} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="tcDocsFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0D9488" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#0D9488" stopOpacity={0.0} />
+                      </linearGradient>
+                      <linearGradient id="tcFindingsFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#B91C1C" stopOpacity={0.22} />
+                        <stop offset="95%" stopColor="#B91C1C" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#D6D1C4" strokeOpacity={0.5} vertical={false} />
+                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6C6961" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: "#6C6961" }} allowDecimals={false} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: 14,
+                        background: "#FCFBF7",
+                        border: "1px solid rgba(15,29,51,0.1)",
+                        boxShadow: "0 8px 24px rgba(15,29,51,0.08)",
+                        fontSize: 12,
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
+                    <Area
+                      type="monotone"
+                      dataKey="documents"
+                      name="Documents Processed"
+                      stroke="#0D9488"
+                      strokeWidth={2.2}
+                      fillOpacity={1}
+                      fill="url(#tcDocsFill)"
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="findings"
+                      name="Findings Flagged"
+                      stroke="#B91C1C"
+                      strokeWidth={2}
+                      fillOpacity={1}
+                      fill="url(#tcFindingsFill)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-5">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--tc-ink)]">
+                    <BarChart3 className="h-4 w-4 shrink-0 text-[var(--tc-teal)]" />
+                    <span>
+                      {latestTrend
+                        ? `Current Period (${latestTrend.month}): ${latestTrend.documents} docs · ${latestTrend.findings} findings`
+                        : "Collecting baseline processing history"}
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[var(--tc-ink-muted)]">
+                    {kpis?.verification_accuracy_note ||
+                      "Trend curves calibrate once document history spans multiple monthly cycles."}
+                  </p>
+                </div>
+                <Link
+                  href="/app/verification"
+                  className={`${secondaryBtnCls} shrink-0`}
+                >
+                  Run Verification
+                  <ArrowRight className="h-3.5 w-3.5 text-[var(--tc-teal)]" />
+                </Link>
+              </div>
+            )}
+          </SurfaceCard>
+        </div>
+
+        {/* Right Rail: Recent Audit Activity (4 cols, no duplicate Ask MUSAFIR card) */}
+        <div className="lg:col-span-4 min-w-0 flex flex-col">
+          <SurfaceCard title="Recent Audit Activity" className="flex-1 h-full">
+            <div className="tc-scroll-contain space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
               {(analytics?.recent_activity || []).length === 0 ? (
-                <p className="py-4 text-center text-xs text-[var(--tc-ink-muted)]">No recorded events yet.</p>
+                <p className="py-8 text-center text-xs text-[var(--tc-ink-muted)]">No recorded events yet.</p>
               ) : (
                 analytics?.recent_activity.map((act) => (
                   <div
                     key={act.id}
-                    className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--tc-border)] last:border-0 text-xs"
+                    className="flex items-start justify-between gap-3 pb-2.5 border-b border-[var(--tc-border)] last:border-0 text-xs min-w-0"
                   >
                     <div className="min-w-0 flex-1">
-                      <p title={act.action} className="font-mono text-[11px] font-semibold text-[var(--tc-ink)] truncate">
+                      <p
+                        title={act.action}
+                        className="font-mono text-[11px] font-semibold text-[var(--tc-ink)] break-all leading-snug"
+                      >
                         {act.action}
                       </p>
-                      <p className="text-[11px] text-[var(--tc-ink-muted)] capitalize truncate">{act.resource_type}</p>
+                      <p className="mt-0.5 text-[11px] text-[var(--tc-ink-muted)] capitalize">
+                        {act.resource_type}
+                      </p>
                     </div>
-                    <span className="font-mono text-[10px] text-[var(--tc-ink-muted)] tabular-nums shrink-0">
+                    <span className="font-mono text-[10px] text-[var(--tc-ink-muted)] tabular-nums shrink-0 pt-0.5">
                       {formatDate(act.created_at)}
                     </span>
                   </div>
@@ -636,63 +664,72 @@ export default function DashboardOverviewPage() {
         </div>
       </div>
 
-      {/* Bottom Row (Ref 2, 3 Columns): Critical Findings | Open Corrections | Needs Review */}
+      {/* Bottom Row (3 Columns): Critical Findings | Open Corrections | Needs Review */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-        <Link href="/app/verification" className="tc-card tc-card-lift h-full p-5 flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--tc-red-soft)] text-[var(--tc-red)]">
-              <ShieldAlert className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[var(--tc-ink-muted)]" title="Critical Findings">
+        <Link
+          href="/app/verification"
+          className="tc-card tc-card-lift min-w-0 h-full p-5 flex flex-col justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-red-soft)] text-[var(--tc-red)]">
+                <ShieldAlert className="h-4 w-4" />
+              </span>
+              <span className="text-xs font-semibold leading-snug text-[var(--tc-ink-muted)]">
                 Critical Findings
-              </p>
-              <p className="mt-0.5 text-2xl font-semibold text-[var(--tc-ink)] tabular-nums">
-                <CountUpNumber value={criticalCount} />
-              </p>
+              </span>
             </div>
+            <span className="tc-chip shrink-0 bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tc-red)]">
+              {criticalCount > 0 ? "Action Needed" : "Clear"}
+            </span>
           </div>
-          <span className="tc-chip bg-[var(--tc-red-soft)] border border-[var(--tc-red)]/25 px-2.5 py-1 text-[11px] font-semibold text-[var(--tc-red)]">
-            {criticalCount > 0 ? "Action Needed" : "Clear"}
-          </span>
+          <p className="text-3xl font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
+            <CountUpNumber value={criticalCount} />
+          </p>
         </Link>
 
-        <Link href="/app/verification" className="tc-card tc-card-lift h-full p-5 flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]">
-              <FolderPlus className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[var(--tc-ink-muted)]" title="Open Corrections">
+        <Link
+          href="/app/verification"
+          className="tc-card tc-card-lift min-w-0 h-full p-5 flex flex-col justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-blue-soft)] text-[var(--tc-blue)]">
+                <FolderPlus className="h-4 w-4" />
+              </span>
+              <span className="text-xs font-semibold leading-snug text-[var(--tc-ink-muted)]">
                 Open Corrections
-              </p>
-              <p className="mt-0.5 text-2xl font-semibold text-[var(--tc-ink)] tabular-nums">
-                <CountUpNumber value={openCorrections} />
-              </p>
+              </span>
             </div>
+            <span className="tc-chip shrink-0 bg-[var(--tc-blue-soft)] border border-[var(--tc-blue)]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tc-blue)]">
+              In Queue
+            </span>
           </div>
-          <span className="tc-chip bg-[var(--tc-blue-soft)] border border-[var(--tc-blue)]/25 px-2.5 py-1 text-[11px] font-semibold text-[var(--tc-blue)]">
-            In Queue
-          </span>
+          <p className="text-3xl font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
+            <CountUpNumber value={openCorrections} />
+          </p>
         </Link>
 
-        <Link href="/app/documents" className="tc-card tc-card-lift h-full p-5 flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--tc-amber-soft)] text-[#78500D]">
-              <AlertTriangle className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[var(--tc-ink-muted)]" title="Needs Review">
+        <Link
+          href="/app/documents"
+          className="tc-card tc-card-lift min-w-0 h-full p-5 flex flex-col justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--tc-amber-soft)] text-[#78500D]">
+                <AlertTriangle className="h-4 w-4" />
+              </span>
+              <span className="text-xs font-semibold leading-snug text-[var(--tc-ink-muted)]">
                 Needs Review
-              </p>
-              <p className="mt-0.5 text-2xl font-semibold text-[var(--tc-ink)] tabular-nums">
-                <CountUpNumber value={docsReview} />
-              </p>
+              </span>
             </div>
+            <span className="tc-chip shrink-0 bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 px-2.5 py-0.5 text-[11px] font-semibold text-[#78500D]">
+              {docsReview > 0 ? "Review" : "Clear"}
+            </span>
           </div>
-          <span className="tc-chip bg-[var(--tc-amber-soft)] border border-[var(--tc-amber)]/35 px-2.5 py-1 text-[11px] font-semibold text-[#78500D]">
-            {docsReview > 0 ? "Review" : "Clear"}
-          </span>
+          <p className="text-3xl font-semibold leading-none tracking-tight text-[var(--tc-ink)] tabular-nums">
+            <CountUpNumber value={docsReview} />
+          </p>
         </Link>
       </div>
 

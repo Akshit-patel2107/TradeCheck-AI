@@ -11,10 +11,10 @@ import {
   Loader2,
   Mic,
   MicOff,
+  MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Plus,
-  Radio,
   RotateCcw,
   Send,
   Settings,
@@ -104,6 +104,41 @@ const QUICK_PROMPTS: Record<PreferredLanguage, string[]> = {
   ],
 };
 
+function sanitizeUserMessageText(raw?: string | null): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (
+    /(\.env|GEMINI_API_KEY|OPENAI_API_KEY|TAVUS_API_KEY|no external cloud LLM API key configured|Configured cloud LLM provider failed|deterministic_workspace_engine)/i.test(
+      trimmed
+    )
+  ) {
+    if (/grounded|workspace|records|ledger/i.test(trimmed)) {
+      return "Running in rule-based offline mode — grounded on your TradeCheck workspace records.";
+    }
+    return "Running in rule-based offline mode.";
+  }
+  return trimmed;
+}
+
+function formatFriendlyProviderLabel(kind: "llm" | "tts" | "stt", raw?: string | null): string {
+  const val = (raw || "").toLowerCase();
+  if (kind === "llm") {
+    if (!val || val.includes("deterministic")) return "Rule-based offline engine";
+    if (val.includes("gemini")) return "Gemini AI";
+    if (val.includes("openai")) return "OpenAI";
+    return "TradeCheck Engine";
+  }
+  if (kind === "tts") {
+    if (!val || val.includes("edge") || val.includes("offline") || val.includes("ipa")) {
+      return "Natural Neural Audio";
+    }
+    return "Neural Voice Synthesis";
+  }
+  if (!val || val.includes("whisper")) return "Multilingual Speech Recognition";
+  return "Voice Input Active";
+}
+
 interface TurnCard {
   kind: string;
   title: string;
@@ -155,7 +190,8 @@ export default function MusafirConsultantPage() {
   const [language, setLanguage] = useState<PreferredLanguage>("auto");
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
-  const [showIntelPanel, setShowIntelPanel] = useState(true);
+  const [showChatMenu, setShowChatMenu] = useState(false);
+  const [showIntelPanel, setShowIntelPanel] = useState(false);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [contextTxId, setContextTxId] = useState<string>("");
   const [input, setInput] = useState("");
@@ -180,7 +216,7 @@ export default function MusafirConsultantPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [avatarDisclosure, setAvatarDisclosure] = useState<string>(
-    "External digital human credentials not configured — audio waveform active."
+    "Avatar offline · Voice & Text active"
   );
   const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null);
   const retryAttemptRef = useRef(0);
@@ -253,13 +289,6 @@ export default function MusafirConsultantPage() {
   selectedConvIdRef.current = selectedConvId;
   stageStateRef.current = stageState;
 
-  // Responsive collapse default on smaller screens
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setShowIntelPanel(false);
-    }
-  }, []);
-
   const handleEnrichMessageWithGemini = async (msg: TurnMessage) => {
     const langChoice: InsightLang =
       language === "hi" || language === "hinglish"
@@ -279,7 +308,7 @@ export default function MusafirConsultantPage() {
         verification_status: msg.verification_status || "verified_workspace",
         sources: msg.citations?.map((c) => (typeof c === "string" ? c : c.source)) || [],
       },
-      fallbackMarkdown: `Verified Ledger Advisory (${activeOrg?.name || "Workspace"}):\n• Review the flagged clauses against Commercial Invoice, Packing List, and Bill of Lading before AD Bank / ICEGATE submission.\n• Open Transactions or LC Intelligence to verify unit-price, HS 8-digit classification, and port-of-discharge match.\n• Add a browser-local Gemini API key in Settings to generate live custom legal/compliance commentary.`,
+      fallbackMarkdown: `Verified Ledger Advisory (${activeOrg?.name || "Workspace"}):\n• Review the flagged clauses against Commercial Invoice, Packing List, and Bill of Lading before AD Bank / ICEGATE submission.\n• Open Transactions or LC Intelligence to verify unit-price, HS 8-digit classification, and port-of-discharge match.\n• Running in verified rule-based offline mode. Optional AI enrichment can be enabled in Settings.`,
     });
     setGeminiByMsgId((prev) => ({ ...prev, [msg.id]: { loading: false, data: res } }));
   };
@@ -289,6 +318,8 @@ export default function MusafirConsultantPage() {
       if (e.key === "Escape") {
         setShowLangMenu(false);
         setShowSettingsMenu(false);
+        setShowChatMenu(false);
+        setShowIntelPanel(false);
         setGeminiModalOpen(false);
       }
     };
@@ -1186,12 +1217,21 @@ export default function MusafirConsultantPage() {
                     />
                   </label>
 
-                  <div className="rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-2.5 text-[11px] text-[var(--tc-ink-muted)] space-y-0.5">
-                    <div>LLM: {statusInfo?.llm_provider || "deterministic_workspace_engine"}</div>
-                    <div>Voice: {statusInfo?.tts_provider || "edge_indian_neural"}</div>
-                    <div>STT: {statusInfo?.stt_provider || "local_faster_whisper"}</div>
-                    {lastTtfaMs !== null && <div>Measured TTFA: {lastTtfaMs} ms</div>}
-                    {lastInterruptMs !== null && <div>Measured Interrupt Stop: {lastInterruptMs} ms</div>}
+                  <div className="rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3 text-[11px] text-[var(--tc-ink-muted)] space-y-1">
+                    <div>
+                      <span className="font-medium text-[var(--tc-ink-body)]">Reasoning:</span>{" "}
+                      {formatFriendlyProviderLabel("llm", statusInfo?.llm_provider)}
+                    </div>
+                    <div>
+                      <span className="font-medium text-[var(--tc-ink-body)]">Voice:</span>{" "}
+                      {formatFriendlyProviderLabel("tts", statusInfo?.tts_provider)}
+                    </div>
+                    <div>
+                      <span className="font-medium text-[var(--tc-ink-body)]">Speech Input:</span>{" "}
+                      {formatFriendlyProviderLabel("stt", statusInfo?.stt_provider)}
+                    </div>
+                    {lastTtfaMs !== null && <div className="tc-num">Response Latency: {lastTtfaMs} ms</div>}
+                    {lastInterruptMs !== null && <div className="tc-num">Interrupt Stop: {lastInterruptMs} ms</div>}
                   </div>
 
                   <button
@@ -1200,358 +1240,463 @@ export default function MusafirConsultantPage() {
                       setShowSettingsMenu(false);
                       setGeminiModalOpen(true);
                     }}
-                    className="tc-btn w-full min-h-[40px] flex items-center justify-between gap-2 rounded-lg border border-[var(--tc-teal)]/35 bg-[var(--tc-teal-soft)] px-3 py-2 text-xs font-semibold text-[var(--tc-navy)] hover:border-[var(--tc-teal)]"
+                    className="tc-btn w-full min-h-[40px] flex items-center justify-between gap-2 rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-2 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-teal)]"
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 text-[var(--tc-teal)]" />
-                      Optional Gemini API Key
+                      AI Enrichment Preferences
                     </span>
-                    <span className="font-mono text-[10px] text-[var(--tc-teal)]">Configure</span>
+                    <span className="text-[10px] font-semibold text-[var(--tc-teal)]">Configure</span>
                   </button>
                 </div>
               </div>
             </>
           )}
 
-          {/* Toggle Secondary Intelligence Panel */}
+          {/* Toggle Secondary Intelligence Slide-Over Drawer */}
           <button
             type="button"
             onClick={() => setShowIntelPanel((v) => !v)}
             aria-expanded={showIntelPanel}
             aria-label="Toggle Intelligence Panel"
-            className={`tc-btn inline-flex min-h-[40px] items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`tc-btn inline-flex min-h-[40px] items-center gap-2 border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               showIntelPanel
-                ? "border-[var(--tc-blue)] bg-[var(--tc-blue-soft)] text-[var(--tc-navy)]"
+                ? "border-[var(--tc-navy)] bg-[var(--tc-navy)] text-white"
                 : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
             }`}
           >
             {showIntelPanel ? (
-              <PanelRightClose className="h-4 w-4 text-[var(--tc-blue)]" />
+              <PanelRightClose className="h-4 w-4 text-[var(--tc-teal-bright)]" />
             ) : (
               <PanelRightOpen className="h-4 w-4 text-[var(--tc-blue)]" />
             )}
             <span className="hidden sm:inline">Intelligence</span>
+            {pulseData?.verification_state && (
+              <span
+                className={`tc-chip tc-num px-2 py-0.5 text-[10px] font-semibold ${
+                  showIntelPanel
+                    ? "bg-white/15 text-white"
+                    : pulseData.verification_state.discrepancies_count > 0
+                      ? "bg-[var(--tc-red-soft)] text-[var(--tc-red)]"
+                      : "bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)]"
+                }`}
+              >
+                {pulseData.verification_state.documents_count} Docs ·{" "}
+                {pulseData.verification_state.discrepancies_count} Issues
+              </span>
+            )}
           </button>
         </div>
       </header>
 
-      {/* BODY: Main Central Consultation Stage + Secondary Collapsible Intelligence Panel */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden p-3 sm:p-5">
-          {/* Central Avatar / Voice Assistant Stage */}
-          <div className="shrink-0">
-            <VoiceAssistantStage
-              stageState={stageState}
-              adapter={adapterRef.current}
-              videoReady={videoReady}
-              videoRef={videoRef}
-              audioBands={audioBands}
-              audioEnergy={audioEnergy}
-              avatarDisclosure={tavus.status === "fallback" ? tavus.statusNote : avatarDisclosure}
-              retryCountdownSec={retryCountdownSec}
-              onRetryAvatar={() => void connectAvatarSession()}
-              verificationStatus={verificationStatus}
-              tavusStatus={tavus.status}
-              tavusRemoteVideoReady={tavus.remoteVideoReady}
-              tavusMicMuted={tavus.micMuted}
-              tavusAudioBlocked={tavus.audioBlocked}
-              tavusError={tavus.error}
-              tavusVideoRef={tavus.remoteVideoRef}
-              tavusAudioRef={tavus.remoteAudioRef}
-              onSyncTavusMedia={() => {
-                tavus.syncVideoElement();
-                tavus.syncAudioElement();
-              }}
-              onStartTavus={() => void tavus.startConversation()}
-              onEndTavus={() => void tavus.endConversation()}
-              onToggleTavusMute={() => void tavus.toggleMute()}
-              onUnlockTavusAudio={tavus.unlockAudio}
-            />
-          </div>
-
-          {/* Live Notice Strip */}
-          {friendlyNotice && (
-            <div
-              role="status"
-              className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#D99A32]/40 bg-amber-50 px-3.5 py-2 text-xs text-[#172B3A]"
-            >
-              <span>{friendlyNotice}</span>
-              <button
-                type="button"
-                onClick={() => setFriendlyNotice(null)}
-                aria-label="Dismiss notice"
-                className="p-1 text-[#667789] hover:text-[#172B3A]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+      {/* BODY: Focused Conversational Stage (~70-75% centered column) + Slide-Over Intelligence Drawer */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          <div className="mx-auto flex min-h-full w-full max-w-[920px] flex-1 flex-col gap-4">
+            {/* Central Avatar / Voice Assistant Stage */}
+            <div className="shrink-0">
+              <VoiceAssistantStage
+                stageState={stageState}
+                adapter={adapterRef.current}
+                videoReady={videoReady}
+                videoRef={videoRef}
+                audioBands={audioBands}
+                audioEnergy={audioEnergy}
+                avatarDisclosure={tavus.status === "fallback" ? tavus.statusNote : avatarDisclosure}
+                retryCountdownSec={retryCountdownSec}
+                onRetryAvatar={() => void connectAvatarSession()}
+                verificationStatus={verificationStatus}
+                tavusStatus={tavus.status}
+                tavusRemoteVideoReady={tavus.remoteVideoReady}
+                tavusMicMuted={tavus.micMuted}
+                tavusAudioBlocked={tavus.audioBlocked}
+                tavusError={tavus.error}
+                tavusVideoRef={tavus.remoteVideoRef}
+                tavusAudioRef={tavus.remoteAudioRef}
+                onSyncTavusMedia={() => {
+                  tavus.syncVideoElement();
+                  tavus.syncAudioElement();
+                }}
+                onStartTavus={() => void tavus.startConversation()}
+                onEndTavus={() => void tavus.endConversation()}
+                onToggleTavusMute={() => void tavus.toggleMute()}
+                onUnlockTavusAudio={tavus.unlockAudio}
+              />
             </div>
-          )}
 
-          {/* Concise Live Transcript & Structured Response Feed */}
-          <div
-            aria-live="polite"
-            aria-label="Conversation Transcript"
-            className="tc-card tc-scroll-contain mt-3 flex min-h-[160px] lg:flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-5"
-          >
-            {messages.length === 0 ? (
-              <div className="my-auto flex flex-col items-center py-2 text-center">
-                <p className="text-sm font-semibold text-[var(--tc-ink)]">
-                  Ask Musafir about documents, discrepancies, customs, or shipments
-                </p>
-                <p className="tc-indic-safe mt-1.5 max-w-lg text-xs text-[var(--tc-ink-muted)]">
-                  Speak or type in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish. Every verification
-                  check reflects real uploaded workspace documents.
-                </p>
-              </div>
-            ) : (
-              messages.map((msg) => {
-                const isUser = msg.role === "user";
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-                  >
-                    <div
-                      className={`max-w-[min(92%,720px)] sm:max-w-[min(82%,720px)] rounded-[20px] px-4 py-3 text-sm sm:text-[14px] ${
-                        isUser
-                          ? "bg-[var(--tc-navy)] text-white shadow-sm"
-                          : "border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-body)]"
-                      }`}
-                    >
-                      <div className="tc-indic-safe whitespace-pre-wrap break-words">{msg.content}</div>
-
-                      {/* Structured Turn Cards (Document Checklist / Discrepancies / Shipments) */}
-                      {!isUser &&
-                        Array.isArray(msg.intelligence_panel) &&
-                        msg.intelligence_panel.length > 0 && (
-                          <div className="mt-3 space-y-2">
-                            {msg.intelligence_panel.map((card, cIdx) => (
-                              <div
-                                key={`${card.kind}-${cIdx}`}
-                                className="rounded-xl border border-[#DFE6ED] bg-[#FFFFFF] p-3 text-xs"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-[#173B57]">{card.title}</span>
-                                  {card.is_demo && (
-                                    <span className="rounded bg-[#EAF3FA] px-1.5 py-0.5 text-[10px] font-bold text-[#1769AA]">
-                                      DEMO
-                                    </span>
-                                  )}
-                                </div>
-
-                                {Array.isArray(card.checklist) && card.checklist.length > 0 && (
-                                  <div className="mt-2 space-y-1.5">
-                                    {card.checklist.map((row) => (
-                                      <div
-                                        key={row.document_type}
-                                        className="flex items-center justify-between rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] px-2.5 py-1.5 text-[11px]"
-                                      >
-                                        <span className="font-semibold text-[#172B3A]">
-                                          {row.document_type}
-                                        </span>
-                                        <span className="text-[#667789]">
-                                          {row.status} · {row.verification}
-                                        </span>
-                                      </div>
-                                    ))}
-                                    {card.cta_href && (
-                                      <Link
-                                        href={card.cta_href}
-                                        className="mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1769AA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#173B57]"
-                                      >
-                                        <Upload className="h-3.5 w-3.5" />
-                                        <span>{card.cta_label || "Upload Documents"}</span>
-                                      </Link>
-                                    )}
-                                  </div>
-                                )}
-
-                                {card.metrics && !card.checklist && (
-                                  <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
-                                    {card.metrics.map((m, mIdx) => (
-                                      <div key={mIdx} className="text-[11px]">
-                                        <span className="text-[#667789]">{m.label}: </span>
-                                        <span className="font-mono font-semibold text-[#172B3A]">
-                                          {m.value}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                      {/* Inline Approval Action */}
-                      {!isUser && msg.pending_approval_id && (
-                        <div className="mt-2.5 rounded-xl border border-[#D99A32]/50 bg-amber-50 p-2.5 text-xs">
-                          <div className="font-bold text-[#172B3A]">
-                            Confirm Before Sending Externally
-                          </div>
-                          {approvalStatusMap[msg.pending_approval_id] ? (
-                            <div className="mt-1 font-semibold text-[#21865B]">
-                              {approvalStatusMap[msg.pending_approval_id]}
-                            </div>
-                          ) : (
-                            <div className="mt-1.5 flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleDecideInlineApproval(msg.pending_approval_id!, "approve")
-                                }
-                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#21865B] px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Confirm &amp; Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleDecideInlineApproval(msg.pending_approval_id!, "reject")
-                                }
-                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#D85D5D]/40 bg-white px-3 py-1 text-xs font-semibold text-[#D85D5D] hover:bg-red-50"
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                                Cancel
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Footer Metadata: Replay Chip + Enrich with Gemini + Verification State + Source Pills */}
-                      {!isUser && (
-                        <div className="mt-3 space-y-2 border-t border-[var(--tc-border)] pt-2.5 text-[11px] text-[var(--tc-ink-muted)]">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleReplayMessage(msg)}
-                              className="tc-chip tc-btn inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1 font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-blue)]"
-                            >
-                              <Volume2 className="h-3.5 w-3.5" />
-                              Replay
-                            </button>
-                            <button
-                              type="button"
-                              disabled={Boolean(geminiByMsgId[msg.id]?.loading)}
-                              onClick={() => void handleEnrichMessageWithGemini(msg)}
-                              className="tc-chip tc-btn inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--tc-teal)]/35 bg-[var(--tc-teal-soft)] px-3 py-1 font-semibold text-[var(--tc-navy)] hover:border-[var(--tc-teal)] disabled:opacity-60"
-                            >
-                              {geminiByMsgId[msg.id]?.loading ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--tc-teal)]" />
-                              ) : (
-                                <Sparkles className="h-3.5 w-3.5 text-[var(--tc-teal)]" />
-                              )}
-                              <span>{geminiByMsgId[msg.id]?.loading ? "Enriching..." : "Enrich with Gemini"}</span>
-                            </button>
-                            {msg.verification_status && (
-                              <span className="tc-chip inline-flex min-h-[32px] items-center bg-[var(--tc-blue-soft)] border border-[var(--tc-blue)]/25 px-3 py-1 font-semibold text-[var(--tc-navy)]">
-                                Status: {msg.verification_status}
-                              </span>
-                            )}
-                            {msg.citations?.map((c, idx) => (
-                              <span
-                                key={idx}
-                                className="tc-chip inline-flex min-h-[32px] items-center border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1 font-medium text-[var(--tc-ink-body)]"
-                              >
-                                Source: {typeof c === "string" ? c : c.source}
-                              </span>
-                            ))}
-                          </div>
-                          {geminiByMsgId[msg.id]?.loading && (
-                            <div className="space-y-1.5 rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface)] p-3">
-                              <div className="tc-skeleton h-3 w-1/3 rounded" />
-                              <div className="tc-skeleton h-3 w-5/6 rounded" />
-                              <div className="tc-skeleton h-3 w-2/3 rounded" />
-                            </div>
-                          )}
-                          {!geminiByMsgId[msg.id]?.loading && geminiByMsgId[msg.id]?.data && (
-                            <div className="rounded-xl border border-[var(--tc-teal)]/25 bg-[var(--tc-surface)] p-3 text-xs text-[var(--tc-ink-body)] space-y-1.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="tc-chip border border-[var(--tc-teal)]/30 bg-[var(--tc-teal-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--tc-teal)]">
-                                  {geminiByMsgId[msg.id]?.data?.sourceBadge}
-                                </span>
-                                {geminiByMsgId[msg.id]?.data?.errorNotice && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleEnrichMessageWithGemini(msg)}
-                                    className="text-[11px] font-semibold text-[var(--tc-teal)] hover:underline"
-                                  >
-                                    Retry Gemini
-                                  </button>
-                                )}
-                              </div>
-                              {geminiByMsgId[msg.id]?.data?.errorNotice && (
-                                <p className="text-[11px] text-[#78500D]">
-                                  {geminiByMsgId[msg.id]?.data?.errorNotice}
-                                </p>
-                              )}
-                              <p className="tc-indic-safe whitespace-pre-wrap break-words leading-relaxed">
-                                {geminiByMsgId[msg.id]?.data?.markdown}
-                              </p>
-                            </div>
-                          )}
-                          {msg.uncertainty_note && (
-                            <p className="text-[11px] italic text-[var(--tc-ink-muted)]">
-                              Note: {msg.uncertainty_note}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-            <div ref={transcriptEndRef} />
-          </div>
-
-          {/* FLOATING COMPOSER BAR + SUGGESTION CHIPS */}
-          <div className="tc-card mt-3 shrink-0 p-3 sm:p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleMicToggle}
-                aria-label={stageState === "listening" ? "Stop Recording" : "Start Speaking"}
-                className={`tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 px-4 text-xs font-semibold text-white ${
-                  stageState === "listening"
-                    ? "bg-[var(--tc-blue-sky)] tc-mic-pulse"
-                    : "bg-[var(--tc-blue)] hover:bg-[var(--tc-navy)]"
-                }`}
+            {/* Live Notice Strip (Sanitized user copy) */}
+            {friendlyNotice && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--tc-amber)]/35 bg-[var(--tc-amber-soft)] px-4 py-2.5 text-xs text-[var(--tc-ink)]"
               >
-                {stageState === "listening" ? (
-                  <>
-                    <MicOff className="h-4 w-4" />
-                    <span className="hidden sm:inline">Stop</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="h-4 w-4" />
-                    <span className="hidden sm:inline">Speak</span>
-                  </>
-                )}
-              </button>
-
-              {(stageState === "speaking" || stageState === "processing") && (
+                <span className="tc-indic-safe">{sanitizeUserMessageText(friendlyNotice)}</span>
                 <button
                   type="button"
-                  onClick={() => stopSpeechOutput(true)}
-                  aria-label="Interrupt Musafir"
-                  className="tc-btn inline-flex h-[44px] shrink-0 items-center gap-1.5 border border-[var(--tc-red)]/40 bg-[var(--tc-red-soft)] px-3 text-xs font-semibold text-[var(--tc-red)]"
+                  onClick={() => setFriendlyNotice(null)}
+                  aria-label="Dismiss notice"
+                  className="p-1 text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
                 >
-                  <Square className="h-3.5 w-3.5" />
-                  <span>Interrupt</span>
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              )}
+              </div>
+            )}
 
+            {/* Conversation Panel with Top-Right Chat Header & Overflow Actions */}
+            <section
+              aria-label="Conversation Transcript"
+              className="tc-card flex min-h-[260px] flex-1 flex-col overflow-hidden"
+            >
+              {/* Chat Header Bar: Replay & + New Chat live here instead of crowding the input bar */}
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--tc-border)] bg-[var(--tc-surface)] px-5 py-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <h1 className="text-sm font-semibold text-[var(--tc-ink)]">Consultation</h1>
+                  <span className="tc-chip hidden border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--tc-ink-muted)] sm:inline-flex">
+                    {!statusInfo?.llm_provider || statusInfo.llm_provider.includes("deterministic")
+                      ? "Rule-based offline mode"
+                      : formatFriendlyProviderLabel("llm", statusInfo.llm_provider)}
+                  </span>
+                </div>
+
+                <div className="relative flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleNewConversation()}
+                    aria-label="New Conversation"
+                    title="Start New Conversation"
+                    className="tc-btn inline-flex h-[34px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
+                    <span>New Chat</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowChatMenu((v) => !v)}
+                    aria-expanded={showChatMenu}
+                    aria-label="Chat Actions"
+                    title="Chat & Audio Options"
+                    className="tc-btn inline-flex h-[34px] w-[34px] items-center justify-center border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-ink)]"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+
+                  {showChatMenu && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => setShowChatMenu(false)} />
+                      <div
+                        role="menu"
+                        aria-label="Chat Actions Menu"
+                        className="absolute right-0 top-[40px] z-40 w-52 rounded-2xl border border-[var(--tc-border)] bg-[var(--tc-surface)] p-1.5 shadow-xl"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={!latestAssistant}
+                          onClick={() => {
+                            if (latestAssistant) handleReplayMessage(latestAssistant);
+                            setShowChatMenu(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--tc-ink)] hover:bg-[var(--tc-surface-subtle)] disabled:opacity-40"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
+                          <span>Replay Last Reply</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const next = !autoSpeak;
+                            setAutoSpeak(next);
+                            if (!next) stopSpeechOutput(false);
+                            setShowChatMenu(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--tc-ink)] hover:bg-[var(--tc-surface-subtle)]"
+                        >
+                          {autoSpeak ? (
+                            <Volume2 className="h-3.5 w-3.5 text-[var(--tc-blue)]" />
+                          ) : (
+                            <VolumeX className="h-3.5 w-3.5 text-[var(--tc-ink-muted)]" />
+                          )}
+                          <span>{autoSpeak ? "Mute Auto-Speak" : "Enable Auto-Speak"}</span>
+                        </button>
+                        {(stageState === "speaking" || stageState === "processing") && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              stopSpeechOutput(true);
+                              setShowChatMenu(false);
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[var(--tc-red)] hover:bg-[var(--tc-red-soft)]"
+                          >
+                            <Square className="h-3.5 w-3.5" />
+                            <span>Interrupt Speech</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Scrollable Feed */}
+              <div
+                aria-live="polite"
+                className="tc-scroll-contain flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6"
+              >
+                {messages.length === 0 ? (
+                  <div className="my-auto flex flex-col items-center px-2 py-4 text-center">
+                    <p className="text-base font-semibold tracking-tight text-[var(--tc-ink)]">
+                      Ask Musafir about documents, discrepancies, customs, or shipments
+                    </p>
+                    <p className="tc-indic-safe mt-2 max-w-lg text-xs leading-relaxed text-[var(--tc-ink-muted)]">
+                      Speak or type in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish. Every check
+                      reflects live workspace records.
+                    </p>
+
+                    {/* Empty Welcome State Suggestion Chips Only */}
+                    <div className="mt-5 flex max-w-2xl flex-wrap justify-center gap-2.5">
+                      {QUICK_PROMPTS[language].map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => void sendTurn(p, "text")}
+                          className="tc-indic-safe max-w-full rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-4 py-2 text-left text-xs font-medium text-[var(--tc-ink-body)] transition-colors hover:border-[var(--tc-blue)] hover:bg-[var(--tc-blue-soft)]"
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  messages.map((msg) => {
+                    const isUser = msg.role === "user";
+                    const cleanContent = sanitizeUserMessageText(msg.content);
+                    const cleanUncertainty = sanitizeUserMessageText(msg.uncertainty_note);
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+                      >
+                        <div
+                          className={`max-w-[min(92%,700px)] sm:max-w-[min(82%,700px)] rounded-[20px] px-5 py-3.5 text-sm sm:text-[14px] ${
+                            isUser
+                              ? "bg-[var(--tc-navy)] text-white shadow-sm"
+                              : "border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-body)]"
+                          }`}
+                        >
+                          <div className="tc-indic-safe whitespace-pre-wrap break-words leading-relaxed">
+                            {cleanContent}
+                          </div>
+
+                          {/* Structured Turn Cards */}
+                          {!isUser &&
+                            Array.isArray(msg.intelligence_panel) &&
+                            msg.intelligence_panel.length > 0 && (
+                              <div className="mt-3.5 space-y-2.5">
+                                {msg.intelligence_panel.map((card, cIdx) => (
+                                  <div
+                                    key={`${card.kind}-${cIdx}`}
+                                    className="rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface)] p-3.5 text-xs"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-[var(--tc-ink)]">
+                                        {card.title}
+                                      </span>
+                                    </div>
+
+                                    {Array.isArray(card.checklist) && card.checklist.length > 0 && (
+                                      <div className="mt-2.5 space-y-1.5">
+                                        {card.checklist.map((row) => (
+                                          <div
+                                            key={row.document_type}
+                                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-2 text-[11px]"
+                                          >
+                                            <span className="font-medium text-[var(--tc-ink)]">
+                                              {row.document_type}
+                                            </span>
+                                            <span className="text-[var(--tc-ink-muted)]">
+                                              {row.status} · {row.verification}
+                                            </span>
+                                          </div>
+                                        ))}
+                                        {card.cta_href && (
+                                          <Link
+                                            href={card.cta_href}
+                                            className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--tc-blue)] hover:border-[var(--tc-blue)]"
+                                          >
+                                            <Upload className="h-3.5 w-3.5" />
+                                            <span>{card.cta_label || "Upload Documents"}</span>
+                                          </Link>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {card.metrics && !card.checklist && (
+                                      <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                        {card.metrics.map((m, mIdx) => (
+                                          <div key={mIdx} className="text-[11px]">
+                                            <span className="text-[var(--tc-ink-muted)]">{m.label}: </span>
+                                            <span className="font-mono font-semibold text-[var(--tc-ink)]">
+                                              {m.value}
+                                            </span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                          {/* Inline Approval Action */}
+                          {!isUser && msg.pending_approval_id && (
+                            <div className="mt-3 rounded-xl border border-[var(--tc-amber)]/40 bg-[var(--tc-amber-soft)] p-3 text-xs">
+                              <div className="font-semibold text-[var(--tc-ink)]">
+                                Confirm Before Sending Externally
+                              </div>
+                              {approvalStatusMap[msg.pending_approval_id] ? (
+                                <div className="mt-1 font-semibold text-[var(--tc-green)]">
+                                  {approvalStatusMap[msg.pending_approval_id]}
+                                </div>
+                              ) : (
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleDecideInlineApproval(msg.pending_approval_id!, "approve")
+                                    }
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[var(--tc-green)] px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    Confirm &amp; Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleDecideInlineApproval(msg.pending_approval_id!, "reject")
+                                    }
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[var(--tc-red)]/35 bg-[var(--tc-surface)] px-3 py-1 text-xs font-semibold text-[var(--tc-red)] hover:bg-[var(--tc-red-soft)]"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    Cancel
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Footer Metadata */}
+                          {!isUser && (
+                            <div className="mt-3 space-y-2 border-t border-[var(--tc-border)] pt-2.5 text-[11px] text-[var(--tc-ink-muted)]">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleReplayMessage(msg)}
+                                  className="tc-chip tc-btn inline-flex min-h-[30px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 py-0.5 font-medium text-[var(--tc-ink-body)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-blue)]"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  Replay
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(geminiByMsgId[msg.id]?.loading)}
+                                  onClick={() => void handleEnrichMessageWithGemini(msg)}
+                                  className="tc-chip tc-btn inline-flex min-h-[30px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 py-0.5 font-medium text-[var(--tc-ink-body)] hover:border-[var(--tc-teal)] hover:text-[var(--tc-teal)] disabled:opacity-60"
+                                >
+                                  {geminiByMsgId[msg.id]?.loading ? (
+                                    <Loader2 className="h-3 w-3 animate-spin text-[var(--tc-teal)]" />
+                                  ) : (
+                                    <Sparkles className="h-3 w-3 text-[var(--tc-teal)]" />
+                                  )}
+                                  <span>{geminiByMsgId[msg.id]?.loading ? "Enriching..." : "Deep Insight"}</span>
+                                </button>
+                                {msg.citations?.map((c, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="tc-chip inline-flex min-h-[28px] items-center border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 py-0.5 font-medium text-[var(--tc-ink-muted)]"
+                                  >
+                                    {typeof c === "string" ? c : c.source}
+                                  </span>
+                                ))}
+                              </div>
+                              {geminiByMsgId[msg.id]?.loading && (
+                                <div className="space-y-1.5 rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface)] p-3">
+                                  <div className="tc-skeleton h-3 w-1/3 rounded" />
+                                  <div className="tc-skeleton h-3 w-5/6 rounded" />
+                                  <div className="tc-skeleton h-3 w-2/3 rounded" />
+                                </div>
+                              )}
+                              {!geminiByMsgId[msg.id]?.loading && geminiByMsgId[msg.id]?.data && (
+                                <div className="rounded-xl border border-[var(--tc-teal)]/25 bg-[var(--tc-surface)] p-3 text-xs text-[var(--tc-ink-body)] space-y-1.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="tc-chip border border-[var(--tc-teal)]/30 bg-[var(--tc-teal-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--tc-teal)]">
+                                      {geminiByMsgId[msg.id]?.data?.sourceBadge}
+                                    </span>
+                                    {geminiByMsgId[msg.id]?.data?.errorNotice && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleEnrichMessageWithGemini(msg)}
+                                        className="text-[11px] font-semibold text-[var(--tc-teal)] hover:underline"
+                                      >
+                                        Retry
+                                      </button>
+                                    )}
+                                  </div>
+                                  {geminiByMsgId[msg.id]?.data?.errorNotice && (
+                                    <p className="text-[11px] text-[var(--tc-ink-muted)]">
+                                      {sanitizeUserMessageText(geminiByMsgId[msg.id]?.data?.errorNotice)}
+                                    </p>
+                                  )}
+                                  <p className="tc-indic-safe whitespace-pre-wrap break-words leading-relaxed">
+                                    {geminiByMsgId[msg.id]?.data?.markdown}
+                                  </p>
+                                </div>
+                              )}
+                              {cleanUncertainty && (
+                                <p className="text-[11px] text-[var(--tc-ink-muted)]">
+                                  {cleanUncertainty}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={transcriptEndRef} />
+              </div>
+            </section>
+
+            {/* SIMPLIFIED COMPOSER BAR: Mic + Text Input + Send Only */}
+            <div className="tc-card shrink-0 p-2.5 sm:p-3">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   void sendTurn(undefined, "text");
                 }}
-                className="flex min-w-0 flex-1 items-center gap-2"
+                className="flex items-center gap-2.5"
               >
+                <button
+                  type="button"
+                  onClick={handleMicToggle}
+                  aria-label={stageState === "listening" ? "Stop Recording" : "Start Speaking"}
+                  title={stageState === "listening" ? "Stop Recording" : "Speak"}
+                  className={`tc-btn inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    stageState === "listening"
+                      ? "border-[var(--tc-blue-sky)] bg-[var(--tc-blue-sky)] text-white tc-mic-pulse"
+                      : "border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink)] hover:border-[var(--tc-blue)] hover:text-[var(--tc-blue)]"
+                  }`}
+                >
+                  {stageState === "listening" ? (
+                    <MicOff className="h-4 w-4" />
+                  ) : (
+                    <Mic className="h-4 w-4" />
+                  )}
+                </button>
+
                 <input
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -1563,13 +1708,14 @@ export default function MusafirConsultantPage() {
                         ? "Gujlish ma puchho (shipment, GST, documents)..."
                         : "Ask Musafir in English, हिंदी, ગુજરાતી, Hinglish, or Gujlish..."
                   }
-                  className="tc-indic-safe h-[44px] min-w-0 w-full rounded-[12px] border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3.5 text-sm text-[var(--tc-ink)] focus:border-[var(--tc-blue)] focus:bg-[var(--tc-surface)] focus:outline-none"
+                  className="tc-indic-safe h-[44px] min-w-0 flex-1 rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-4 text-sm text-[var(--tc-ink)] placeholder:text-[var(--tc-ink-muted)] focus:border-[var(--tc-blue)] focus:bg-[var(--tc-surface)] focus:outline-none"
                 />
+
                 <button
                   type="submit"
                   disabled={stageState === "processing" || !input.trim()}
                   aria-label="Send message"
-                  className="tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 bg-[var(--tc-navy)] px-4 text-xs font-semibold text-white hover:bg-[var(--tc-navy-700)] disabled:opacity-45"
+                  className="tc-btn inline-flex h-[44px] shrink-0 items-center justify-center gap-1.5 bg-[var(--tc-blue)] px-4 text-xs font-semibold text-white hover:bg-[var(--tc-navy)] disabled:opacity-45"
                 >
                   {stageState === "processing" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1579,65 +1725,11 @@ export default function MusafirConsultantPage() {
                   <span className="hidden sm:inline">Send</span>
                 </button>
               </form>
-
-              <button
-                type="button"
-                onClick={() => latestAssistant && handleReplayMessage(latestAssistant)}
-                disabled={!latestAssistant}
-                aria-label="Replay Last Response"
-                title="Replay Last Response"
-                className="tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] disabled:opacity-40"
-              >
-                <RotateCcw className="h-4 w-4 text-[var(--tc-blue)]" />
-                <span className="hidden md:inline">Replay</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !autoSpeak;
-                  setAutoSpeak(next);
-                  if (!next) stopSpeechOutput(false);
-                }}
-                aria-label={autoSpeak ? "Mute Voice" : "Unmute Voice"}
-                className={`tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center border px-3 text-xs font-semibold ${
-                  autoSpeak
-                    ? "border-[var(--tc-blue)]/35 bg-[var(--tc-blue-soft)] text-[var(--tc-navy)]"
-                    : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink-muted)]"
-                }`}
-              >
-                {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleNewConversation()}
-                aria-label="New Conversation"
-                title="Start New Conversation"
-                className="tc-btn inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
-              >
-                <Plus className="h-4 w-4 text-[var(--tc-blue)]" />
-                <span className="hidden xl:inline">New Chat</span>
-              </button>
-            </div>
-
-            {/* Suggestion Chips */}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {QUICK_PROMPTS[language].map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => void sendTurn(p, "text")}
-                  className="tc-indic-safe rounded-full border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-3.5 py-1.5 text-left text-xs font-medium text-[var(--tc-ink-body)] hover:border-[var(--tc-blue)] hover:bg-[var(--tc-blue-soft)] transition-colors max-w-full"
-                >
-                  {p}
-                </button>
-              ))}
             </div>
           </div>
         </main>
 
-        {/* Secondary Collapsible Intelligence Panel (Desktop Sidebar / Mobile Bottom Sheet) */}
+        {/* Secondary Collapsible Intelligence Slide-Over Drawer */}
         <IntelligenceDrawerPanel
           pulse={pulseData}
           isLoading={pulseLoading}

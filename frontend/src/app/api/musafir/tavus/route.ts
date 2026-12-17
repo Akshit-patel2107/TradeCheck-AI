@@ -87,7 +87,7 @@ export async function POST() {
       return NextResponse.json(
         {
           conversation_url: null,
-          error: "Tavus session requires TAVUS_PAL_ID or TAVUS_FACE_ID in .env.local.",
+          error: "Live avatar profile is not configured — Voice & Text mode remain active.",
         },
         { status: 400 }
       );

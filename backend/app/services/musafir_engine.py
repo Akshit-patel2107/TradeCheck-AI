@@ -1583,10 +1583,10 @@ def run_musafir_turn(
         structured_resp.uncertainty_note
         if structured_resp and structured_resp.uncertainty_note
         else (
-            "Live LLM provider did not respond; please retry shortly."
+            "Live AI reasoning took a moment; running in rule-based offline mode for this response."
             if provider_used == "llm_unavailable"
             else (
-                "Grounded strictly on TradeCheck workspace records (no external cloud LLM API key configured)."
+                "Running in rule-based offline mode — grounded on your TradeCheck workspace records."
                 if provider_used == "deterministic_workspace_engine"
                 else "Grounded on TradeCheck workspace database."
             )
@@ -1676,7 +1676,7 @@ async def run_musafir_turn_async(
     )
     if structured_resp is None and llm_error_notice:
         content = llm_error_notice
-        uncertainty = "Configured cloud LLM provider failed or timed out."
+        uncertainty = "Running in rule-based offline mode for this response."
         cards = [make_empty_documents_card(vstate)] if vstate["documents_count"] == 0 else []
         rec_actions = [{"label": "Upload Documents", "href": vstate["upload_href"], "action_type": "navigate"}] if vstate["documents_count"] == 0 else []
         cites = []

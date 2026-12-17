@@ -118,6 +118,12 @@ def sanitize_user_facing_text(text: str) -> str:
             pass
     s = re.sub(r"```[a-zA-Z]*\n?|```", " ", s)
     s = re.sub(r"Traceback\s*\(most recent call last\):[\s\S]*", "", s, flags=re.IGNORECASE)
+    s = re.sub(
+        r"\b(?:GEMINI_API_KEY|OPENAI_API_KEY|TAVUS_API_KEY|ELEVENLABS_API_KEY|\.env(?:\.local)?)\b",
+        "configuration",
+        s,
+        flags=re.IGNORECASE,
+    )
     s = re.sub(r"\b(?:HTTP\s*[45]\d{2}|ECONNREFUSED|Errno\s+\d+|sqlite3\.OperationalError|ValidationError)\b.*", "", s, flags=re.IGNORECASE)
     s = re.sub(r"<WORKSPACE_DATA>[\s\S]*?</WORKSPACE_DATA>", "", s)
     s = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "", s, flags=re.IGNORECASE)

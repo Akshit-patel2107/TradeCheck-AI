@@ -339,7 +339,7 @@ export function SurfaceCard({
   noPadding?: boolean;
 }) {
   return (
-    <section className={cn("tc-card overflow-hidden", className)}>
+    <section className={cn("tc-card min-w-0 overflow-hidden", className)}>
       {(title || action) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tc-border)] px-5 py-4 sm:px-6">
           <div className="min-w-0 flex-1">

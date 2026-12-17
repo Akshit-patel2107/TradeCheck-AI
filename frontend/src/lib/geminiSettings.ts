@@ -82,7 +82,7 @@ export async function runOptionalGeminiEnrichment(params: {
         markdown: fallbackMarkdown,
         sourceBadge: "Verified Ledger",
         modelUsed: cfg.model,
-        errorNotice: `Gemini service unavailable (HTTP ${res.status}) — Verified Ledger shown.`,
+        errorNotice: "Running in rule-based offline mode — verified ledger summary shown.",
       };
     }
 
@@ -106,12 +106,8 @@ export async function runOptionalGeminiEnrichment(params: {
       const code = data.status;
       const notice =
         code === 429
-          ? "Gemini rate limit reached (HTTP 429) — displaying Verified Ledger baseline. Retry shortly."
-          : code === 403 || code === 401
-            ? `Configured Gemini credential rejected (HTTP ${code}) — Verified Ledger baseline active.`
-            : code === 408
-              ? "Gemini request timed out — Verified Ledger summary shown instead."
-              : `Gemini API unavailable${code ? ` (HTTP ${code})` : ""} — Verified Ledger fallback active.`;
+          ? "AI enrichment busy right now — running in rule-based offline mode."
+          : "Running in rule-based offline mode — verified ledger summary shown.";
       return {
         markdown: fallbackMarkdown,
         sourceBadge: "Verified Ledger",
