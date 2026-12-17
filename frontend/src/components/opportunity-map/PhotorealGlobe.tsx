@@ -246,6 +246,7 @@ export function PhotorealGlobe({
 
     const domEl = renderer.domElement;
     domEl.style.touchAction = "none";
+    domEl.style.overscrollBehavior = "none";
     domEl.style.userSelect = "none";
     domEl.style.display = "block";
     domEl.style.width = "100%";
@@ -339,6 +340,7 @@ export function PhotorealGlobe({
         uBumpMap: { value: new THREE.Texture() },
         uSunDir: { value: computeSunDirection(stateRef.current.month, stateRef.current.config.solarMode) },
         uShowNight: { value: stateRef.current.config.showNightLights ? 1.0 : 0.0 },
+        uPorcelain: { value: stateRef.current.theme === "light" ? 1.0 : 0.0 },
         uSeasonPhase: { value: Math.sin(((stateRef.current.month - 1) / 11) * Math.PI * 2) },
       },
       vertexShader: `
@@ -360,6 +362,7 @@ export function PhotorealGlobe({
         uniform sampler2D uBumpMap;
         uniform vec3 uSunDir;
         uniform float uShowNight;
+        uniform float uPorcelain;
         uniform float uSeasonPhase;
 
         varying vec2 vUv;
@@ -382,13 +385,32 @@ export function PhotorealGlobe({
           float latFactor = smoothstep(0.45, 0.9, abs(vUv.y - 0.5) * 2.0);
           dayCol = mix(dayCol, dayCol * vec3(1.02 + 0.05 * uSeasonPhase, 1.02, 1.03 - 0.04 * uSeasonPhase), latFactor * 0.45);
 
+          vec3 V = normalize(cameraPosition - vWorldPos);
           float ndl = dot(N, normalize(uSunDir));
-          float dayFactor = smoothstep(-0.14, 0.24, ndl);
+          float rim = pow(1.0 - max(dot(normalize(vNormalWorld), V), 0.0), 3.1);
 
+          if (uPorcelain > 0.5) {
+            float isOcean = smoothstep(0.28, 0.62, specMask);
+            float lum = dot(dayCol, vec3(0.299, 0.587, 0.114));
+            vec3 pastelLand = mix(vec3(0.82, 0.85, 0.87), vec3(0.64, 0.74, 0.76), smoothstep(0.18, 0.68, lum));
+            pastelLand = mix(pastelLand, dayCol * 1.18 + vec3(0.16, 0.18, 0.19), 0.36);
+            vec3 porcelainOcean = mix(vec3(0.88, 0.94, 0.98), vec3(0.81, 0.89, 0.95), latFactor * 0.6);
+            vec3 baseTone = mix(pastelLand, porcelainOcean, isOcean);
+
+            vec3 studioKey = normalize(V * 0.72 + vec3(0.45, 0.62, 0.35));
+            float keyLit = 0.76 + 0.28 * max(dot(N, studioKey), 0.0);
+            float specHi = pow(max(dot(N, normalize(studioKey + V)), 0.0), 32.0) * isOcean * 0.18;
+            vec3 col = baseTone * keyLit + vec3(specHi);
+            vec3 porcelainRim = mix(vec3(0.28, 0.78, 0.88), vec3(0.39, 0.45, 0.95), 0.42);
+            col += porcelainRim * rim * 0.44;
+            gl_FragColor = vec4(col, 1.0);
+            return;
+          }
+
+          float dayFactor = smoothstep(-0.14, 0.24, ndl);
           float twilight = exp(-pow(ndl * 6.5, 2.0)) * 0.26;
           vec3 twilightCol = vec3(1.0, 0.54, 0.22) * twilight;
 
-          vec3 V = normalize(cameraPosition - vWorldPos);
           vec3 H = normalize(normalize(uSunDir) + V);
           float spec = pow(max(dot(N, H), 0.0), 42.0) * smoothstep(0.3, 0.75, specMask) * max(ndl, 0.0);
           vec3 oceanGlint = vec3(0.75, 0.90, 1.0) * spec * 0.52;
@@ -397,7 +419,6 @@ export function PhotorealGlobe({
           vec3 darkSide = dayCol * 0.14 + nightCol * (uShowNight > 0.5 ? 1.35 : 0.18);
 
           vec3 finalCol = mix(darkSide, litDay, dayFactor);
-          float rim = pow(1.0 - max(dot(normalize(vNormalWorld), V), 0.0), 3.4);
           finalCol += vec3(0.16, 0.52, 0.88) * rim * 0.25;
 
           gl_FragColor = vec4(finalCol, 1.0);
@@ -589,7 +610,11 @@ export function PhotorealGlobe({
         if (!cancelled) {
           polygonsRef.current = parsed;
           const bGeo = new THREE.BufferGeometry().setFromPoints(borderVertices);
-          const bMat = new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.24 });
+          const bMat = new THREE.LineBasicMaterial({
+            color: stateRef.current.theme === "light" ? 0x64748b : 0xbae6fd,
+            transparent: true,
+            opacity: stateRef.current.theme === "light" ? 0.42 : 0.26,
+          });
           bordersGroup.add(new THREE.LineSegments(bGeo, bMat));
           bordersGroup.visible = stateRef.current.config.showBorders;
           sceneRefs.current.rebuildHighlight?.();
@@ -599,10 +624,10 @@ export function PhotorealGlobe({
       }
     })();
 
-    const haloTeal = makeRadialHaloTexture("#14B8A6");
-    const haloAmber = makeRadialHaloTexture("#D69B36");
-    const haloBlue = makeRadialHaloTexture("#39A9C9");
-    loadedTextures.push(haloTeal, haloAmber, haloBlue);
+    const haloTeal = makeRadialHaloTexture("#0D9488");
+    const haloIndigo = makeRadialHaloTexture("#4F46E5");
+    const haloCyan = makeRadialHaloTexture("#06B6D4");
+    loadedTextures.push(haloTeal, haloIndigo, haloCyan);
 
     const disposeGroupChildren = (grp: THREE.Group) => {
       while (grp.children.length > 0) {
@@ -656,24 +681,32 @@ export function PhotorealGlobe({
       const origPos = latLngToVec3(orig.lat, orig.lng, EARTH_RADIUS * 1.006);
       const origPlane = new THREE.Mesh(
         new THREE.PlaneGeometry(0.11, 0.11),
-        new THREE.MeshBasicMaterial({ map: haloBlue, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({ map: haloIndigo, transparent: true, depthWrite: false, side: THREE.DoubleSide })
       );
       origPlane.position.copy(origPos);
       origPlane.lookAt(origPos.clone().multiplyScalar(2));
       overlaysGroup.add(origPlane);
 
+      const origCore = new THREE.Mesh(
+        new THREE.CircleGeometry(0.014, 24),
+        new THREE.MeshBasicMaterial({ color: 0x4f46e5, side: THREE.DoubleSide })
+      );
+      origCore.position.copy(latLngToVec3(orig.lat, orig.lng, EARTH_RADIUS * 1.0072));
+      origCore.lookAt(origCore.position.clone().multiplyScalar(2));
+      overlaysGroup.add(origCore);
+
       list.forEach((c, idx) => {
         const pos = latLngToVec3(c.lat, c.lng, EARTH_RADIUS * 1.005);
         const sc = c.score ?? 50;
         const haloScale = 0.08 + (sc / 100) * 0.08;
-        const haloMap = c.has_genuine_gap ? haloTeal : sc >= 70 ? haloBlue : haloAmber;
+        const haloMap = c.has_genuine_gap ? haloCyan : sc >= 70 ? haloTeal : haloIndigo;
 
         const heat = new THREE.Mesh(
           new THREE.PlaneGeometry(haloScale, haloScale),
           new THREE.MeshBasicMaterial({
             map: haloMap,
             transparent: true,
-            opacity: 0.42 + (sc / 100) * 0.38,
+            opacity: 0.45 + (sc / 100) * 0.35,
             depthWrite: false,
             side: THREE.DoubleSide,
           })
@@ -682,27 +715,34 @@ export function PhotorealGlobe({
         heat.lookAt(pos.clone().multiplyScalar(2));
         overlaysGroup.add(heat);
 
-        const dot = new THREE.Mesh(
-          new THREE.SphereGeometry(selIso === c.iso3 ? 0.014 : 0.01, 12, 12),
-          new THREE.MeshBasicMaterial({
-            color: c.has_genuine_gap ? 0x14b8a6 : c.news_pulse === "red" ? 0xef4444 : 0x38bdf8,
-          })
+        const pinColor = c.news_pulse === "red" ? 0xe11d48 : c.has_genuine_gap ? 0x06b6d4 : 0x4f46e5;
+        const coreDisc = new THREE.Mesh(
+          new THREE.CircleGeometry(selIso === c.iso3 ? 0.0135 : 0.0105, 22),
+          new THREE.MeshBasicMaterial({ color: pinColor, side: THREE.DoubleSide })
         );
-        dot.position.copy(pos);
-        overlaysGroup.add(dot);
+        coreDisc.position.copy(latLngToVec3(c.lat, c.lng, EARTH_RADIUS * 1.007));
+        coreDisc.lookAt(coreDisc.position.clone().multiplyScalar(2));
+        overlaysGroup.add(coreDisc);
 
-        const ringColor = c.news_pulse === "red" ? 0xc84f55 : c.has_genuine_gap ? 0x14b8a6 : 0xd69b36;
+        const whiteInnerRing = new THREE.Mesh(
+          new THREE.RingGeometry(selIso === c.iso3 ? 0.0135 : 0.0105, selIso === c.iso3 ? 0.0195 : 0.0155, 24),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+        );
+        whiteInnerRing.position.copy(latLngToVec3(c.lat, c.lng, EARTH_RADIUS * 1.0072));
+        whiteInnerRing.lookAt(whiteInnerRing.position.clone().multiplyScalar(2));
+        overlaysGroup.add(whiteInnerRing);
+
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.014, 0.02, 24),
+          new THREE.RingGeometry(0.0195, 0.025, 24),
           new THREE.MeshBasicMaterial({
-            color: ringColor,
+            color: pinColor,
             transparent: true,
             opacity: 0.72,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
         );
-        ring.position.copy(latLngToVec3(c.lat, c.lng, EARTH_RADIUS * 1.0065));
+        ring.position.copy(latLngToVec3(c.lat, c.lng, EARTH_RADIUS * 1.0068));
         ring.lookAt(ring.position.clone().multiplyScalar(2));
         overlaysGroup.add(ring);
         pulseMeshes.push({
@@ -723,7 +763,7 @@ export function PhotorealGlobe({
         const geo = new THREE.BufferGeometry().setFromPoints(pts);
 
         const isRouteHighlight = vMode === "routes" || arc.to_iso3 === selIso;
-        const arcColor = arc.to_iso3 === selIso ? 0x14b8a6 : arc.line_style === "solid" ? 0x22c55e : 0x38bdf8;
+        const arcColor = arc.to_iso3 === selIso ? 0x0d9488 : arc.line_style === "solid" ? 0x4f46e5 : 0x06b6d4;
         let line: THREE.Line;
         if (arc.line_style === "dashed" || arc.line_style === "dotted") {
           const mat = new THREE.LineDashedMaterial({
@@ -731,7 +771,7 @@ export function PhotorealGlobe({
             dashSize: arc.line_style === "dotted" ? 0.018 : 0.045,
             gapSize: arc.line_style === "dotted" ? 0.022 : 0.025,
             transparent: true,
-            opacity: isRouteHighlight ? 0.92 : 0.48,
+            opacity: isRouteHighlight ? 0.94 : 0.54,
           });
           line = new THREE.Line(geo, mat);
           line.computeLineDistances();
@@ -739,7 +779,7 @@ export function PhotorealGlobe({
           const mat = new THREE.LineBasicMaterial({
             color: arcColor,
             transparent: true,
-            opacity: isRouteHighlight ? 0.95 : 0.55,
+            opacity: isRouteHighlight ? 0.95 : 0.6,
           });
           line = new THREE.Line(geo, mat);
         }
@@ -748,7 +788,7 @@ export function PhotorealGlobe({
         if (!reducedMotion) {
           const pMesh = new THREE.Mesh(
             new THREE.SphereGeometry(isRouteHighlight ? 0.011 : 0.0075, 8, 8),
-            new THREE.MeshBasicMaterial({ color: arc.to_iso3 === selIso ? 0xffffff : 0x5eead4 })
+            new THREE.MeshBasicMaterial({ color: arc.to_iso3 === selIso ? 0x0f1d33 : 0x06b6d4 })
           );
           arcsGroup.add(pMesh);
           arcParticles.push({
@@ -967,7 +1007,26 @@ export function PhotorealGlobe({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      sceneRefs.current.zoomBy?.(e.deltaY * 0.0014);
+      e.stopPropagation();
+      // Trackpad pinch-to-zoom arrives with ctrlKey; precision 2-finger trackpad pan arrives with deltaX or small pixel deltas
+      if (e.ctrlKey || e.metaKey) {
+        sceneRefs.current.zoomBy?.(e.deltaY * 0.008);
+        return;
+      }
+      if (Math.abs(e.deltaX) > 0.5 || (e.deltaMode === 0 && Math.abs(e.deltaY) < 42)) {
+        flyAnim = null;
+        const rotScale = 0.0032 * (camSpherical.radius / DEFAULT_RADIUS);
+        const dTheta = -e.deltaX * rotScale;
+        const dPhi = -e.deltaY * rotScale;
+        camSpherical.theta += dTheta;
+        camSpherical.phi = Math.max(0.22, Math.min(Math.PI - 0.22, camSpherical.phi + dPhi));
+        velTheta = dTheta * 22;
+        velPhi = dPhi * 22;
+        updateCameraFromSpherical();
+        callbacksRef.current.onHoverCountry(null, null, null);
+        return;
+      }
+      sceneRefs.current.zoomBy?.(e.deltaY * 0.0016);
     };
 
     const onContextMenu = (e: MouseEvent) => {
@@ -1161,13 +1220,22 @@ export function PhotorealGlobe({
       refs.earthMat.uniforms.uSunDir.value = sun;
       if (refs.atmosMat) refs.atmosMat.uniforms.uSunDir.value = sun;
       refs.earthMat.uniforms.uShowNight.value = config.showNightLights ? 1.0 : 0.0;
+      refs.earthMat.uniforms.uPorcelain.value = theme === "light" ? 1.0 : 0.0;
       refs.earthMat.uniforms.uSeasonPhase.value = Math.sin(((month - 1) / 11) * Math.PI * 2);
     }
-    if (refs.cloudsMesh) refs.cloudsMesh.visible = config.showClouds;
-    if (refs.bordersGroup) refs.bordersGroup.visible = config.showBorders;
+    if (refs.cloudsMesh) refs.cloudsMesh.visible = config.showClouds && theme === "dark";
+    if (refs.bordersGroup) {
+      refs.bordersGroup.visible = config.showBorders;
+      refs.bordersGroup.children.forEach((ch: any) => {
+        if (ch?.material) {
+          ch.material.color?.setHex?.(theme === "light" ? 0x64748b : 0xbae6fd);
+          ch.material.opacity = theme === "light" ? 0.42 : 0.26;
+        }
+      });
+    }
     if (refs.gridGroup) refs.gridGroup.visible = config.showAnalysisGrid;
     if (refs.starsPoints) {
-      (refs.starsPoints.material as THREE.PointsMaterial).opacity = theme === "dark" ? 0.9 : 0.45;
+      (refs.starsPoints.material as THREE.PointsMaterial).opacity = theme === "dark" ? 0.9 : 0.08;
     }
   }, [config, month, theme]);
 
@@ -1193,8 +1261,8 @@ export function PhotorealGlobe({
       ref={stageRef}
       className={`relative h-full w-full select-none overflow-hidden rounded-[22px] border transition-colors ${
         theme === "dark"
-          ? "bg-[radial-gradient(circle_at_50%_45%,#14233C_0%,#0B1526_65%,#070F1C_100%)] border-white/12 shadow-[0_18px_46px_rgba(0,0,0,0.5)]"
-          : "bg-[radial-gradient(circle_at_50%_45%,#14233C_0%,#0F1D33_70%,#091322_100%)] border-[#0F1D33]/20 shadow-[0_16px_42px_-10px_rgba(15,29,51,0.28)]"
+          ? "bg-[radial-gradient(circle_at_50%_45%,#14233C_0%,#0B1526_65%,#070F1C_100%)] border-white/15 shadow-[0_18px_46px_rgba(0,0,0,0.5)]"
+          : "bg-[radial-gradient(circle_at_50%_46%,#FFFFFF_0%,#F7F6F2_56%,#EFECE4_100%)] border-[#E6E3DC] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
       }`}
     >
       <div
@@ -1217,14 +1285,20 @@ export function PhotorealGlobe({
         role="group"
         aria-label="Globe Scaling Controls"
         style={{ right: `${rightInsetPx > 0 ? rightInsetPx + 14 : 16}px` }}
-        className="absolute top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-[#0F1D33]/85 p-1.5 text-white backdrop-blur-md shadow-xl transition-[right] duration-300"
+        className={`absolute top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 rounded-2xl border p-1.5 backdrop-blur-xl transition-[right] duration-300 ${
+          theme === "dark"
+            ? "border-white/15 bg-[#0F1D33]/85 text-white shadow-xl"
+            : "border-[#E6E3DC] bg-white/85 text-[#0F1D33] shadow-[0_12px_32px_-8px_rgba(15,29,51,0.12)]"
+        }`}
       >
         <button
           type="button"
           onClick={() => sceneRefs.current.zoomBy?.(-0.32)}
           aria-label="Zoom in globe"
           title="Zoom In (+)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+            theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
+          }`}
           style={{ touchAction: "manipulation" }}
         >
           <Plus className="h-4 w-4" />
@@ -1234,7 +1308,9 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.zoomBy?.(0.32)}
           aria-label="Zoom out globe"
           title="Zoom Out (-)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+            theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
+          }`}
           style={{ touchAction: "manipulation" }}
         >
           <Minus className="h-4 w-4" />
@@ -1244,28 +1320,36 @@ export function PhotorealGlobe({
           onClick={() => sceneRefs.current.resetFit?.()}
           aria-label="Reset globe fit"
           title="Reset Fit (or double-click Earth)"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
+          className={`inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+            theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
+          }`}
           style={{ touchAction: "manipulation" }}
         >
-          <RotateCcw className="h-3.5 w-3.5 text-[#14B8A6]" />
+          <RotateCcw className="h-3.5 w-3.5 text-[#0D9488]" />
         </button>
-        <div className="hidden lg:block my-0.5 h-px bg-white/15" />
+        <div className={`hidden lg:block my-0.5 h-px ${theme === "dark" ? "bg-white/15" : "bg-[#E6E3DC]"}`} />
         <button
           type="button"
           onClick={onToggleExpandStage}
           aria-label={expandedStage ? "Compact globe stage" : "Expand globe focus view"}
           title={expandedStage ? "Compact Stage" : "Expand Focus View"}
-          className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/15 active:scale-95 transition-all"
+          className={`hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all ${
+            theme === "dark" ? "hover:bg-white/15" : "hover:bg-[#F1EFEA]"
+          }`}
           style={{ touchAction: "manipulation" }}
         >
-          {expandedStage ? <Minimize2 className="h-4 w-4 text-[#14B8A6]" /> : <Maximize2 className="h-4 w-4" />}
+          {expandedStage ? <Minimize2 className="h-4 w-4 text-[#0D9488]" /> : <Maximize2 className="h-4 w-4" />}
         </button>
       </div>
 
       {/* Telemetry Badge Docked Cleanly in Unobstructed Bottom-Left Canvas */}
       <div
         style={{ left: `${leftInsetPx > 0 ? leftInsetPx + 14 : 16}px` }}
-        className="pointer-events-none absolute bottom-3 z-10 hidden sm:flex items-center gap-2 rounded-full border border-white/15 bg-[#0F1D33]/85 px-3 py-1 text-[10px] font-mono text-white/90 backdrop-blur-md transition-[left] duration-300"
+        className={`pointer-events-none absolute bottom-3 z-10 hidden sm:flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-mono backdrop-blur-xl transition-[left] duration-300 ${
+          theme === "dark"
+            ? "border-white/15 bg-[#0F1D33]/85 text-white/90"
+            : "border-[#E6E3DC] bg-white/80 text-[#334155] shadow-sm"
+        }`}
       >
         <span>NASA Blue &amp; Black Marble · {tierLabel}</span>
         <span>·</span>

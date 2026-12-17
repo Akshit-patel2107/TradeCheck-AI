@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -9,14 +8,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Filter,
-  FolderKanban,
-  Home,
-  LogOut,
   Plus,
   TrendingUp,
 } from "lucide-react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip } from "recharts";
-import type { AuthUser } from "@/lib/auth";
 import type {
   CountrySummaryMarker,
   FilterMode,
@@ -36,9 +31,6 @@ interface LeftAnalyticsPanelProps {
   compareList: string[];
   onSelectCountry: (iso3: string) => void;
   onToggleCompare: (iso3: string) => void;
-  user: AuthUser | null;
-  orgName: string;
-  onLogout: () => void;
 }
 
 const FILTER_OPTIONS: { id: FilterMode; label: string }[] = [
@@ -61,28 +53,19 @@ export function LeftAnalyticsPanel({
   compareList,
   onSelectCountry,
   onToggleCompare,
-  user,
-  orgName,
-  onLogout,
 }: LeftAnalyticsPanelProps) {
   const isDark = theme === "dark";
   const panelCls = isDark
-    ? "bg-[#0F1D33]/90 border-white/15 text-white backdrop-blur-xl shadow-[0_18px_44px_rgba(0,0,0,0.52)]"
-    : "bg-[#FCFBF7]/95 border-[rgba(15,29,51,0.12)] text-[#0F1D33] backdrop-blur-xl shadow-[0_18px_44px_-12px_rgba(15,29,51,0.24)]";
+    ? "bg-[#0F1D33]/90 border-white/15 text-white shadow-[0_18px_44px_rgba(0,0,0,0.52)]"
+    : "bg-white/80 border-[#E6E3DC] text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.08),0_2px_8px_rgba(15,29,51,0.04)]";
   const subCardCls = isDark
     ? "bg-white/10 border-white/15"
-    : "bg-[#F7F4EC] border-[rgba(15,29,51,0.1)]";
-  const mutedCls = isDark ? "text-white/70" : "text-[#6C6961]";
+    : "bg-[#F7F6F2]/90 border-[#E6E3DC]";
+  const mutedCls = isDark ? "text-white/70" : "text-[#64748B]";
 
   const kpis = overview?.kpis;
   const top10 = overview?.top_10 || [];
   const trends = overview?.trend_series || [];
-
-  const initials = (user?.full_name || user?.email || "U")
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => s[0]?.toUpperCase() || "")
-    .join("");
 
   if (!open) {
     return (
@@ -92,11 +75,12 @@ export function LeftAnalyticsPanel({
           onClick={onToggleOpen}
           title="Expand Market Pulse Panel"
           aria-label="Expand Market Pulse Panel"
+          style={{ backdropFilter: "blur(20px)" }}
           className={`tc-btn flex items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
         >
-          <span className="h-2 w-2 rounded-full bg-[#14B8A6]" />
-          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#0D9488]">Market Pulse</span>
-          <span className="font-mono text-[11px] tabular-nums">
+          <span className="h-2 w-2 rounded-full bg-[#0D9488]" />
+          <span className="font-serif text-[13px] font-medium">Market Pulse</span>
+          <span className="font-mono text-[11px] tabular-nums text-[#0D9488]">
             {loading ? "—" : `$${Math.round(kpis?.addressable_demand_usd_m || 0).toLocaleString()}M`}
           </span>
           <ChevronRight className="h-3.5 w-3.5 opacity-75" />
@@ -108,24 +92,28 @@ export function LeftAnalyticsPanel({
   return (
     <aside
       aria-label="Opportunity KPIs and Top Ranked Markets"
-      className="hidden lg:flex absolute top-3 bottom-3 left-3 w-[304px] xl:w-[320px] shrink-0 flex-col justify-between gap-2.5 z-20 transition-all duration-300"
+      className="hidden lg:flex absolute top-3 bottom-3 left-3 w-[288px] xl:w-[300px] shrink-0 flex-col z-20 transition-all duration-300"
     >
-      {/* Top KPI + Sparklines + Ranked Top 10 Floating Drawer */}
+      {/* Floating Frosted Market Pulse Card */}
       <div
-        className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border ${panelCls}`}
+        style={{ backdropFilter: "blur(20px)" }}
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border ${panelCls}`}
       >
         <div className="shrink-0 space-y-2.5 border-b border-current/10 p-3.5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0D9488]">
+              <h2
+                className="font-serif text-[18px] font-medium leading-tight tracking-[-0.015em]"
+                title={overview?.product?.name || "Trade Opportunity Index"}
+              >
                 Market Pulse
-              </p>
-              <h2 className="truncate text-[13px] font-semibold" title={overview?.product?.name || "Trade Opportunity Index"}>
-                {overview?.product?.name || "Trade Opportunity Index"}
               </h2>
+              <p className={`mt-0.5 truncate text-[11px] font-medium ${mutedCls}`} title={overview?.product?.name || "Trade Opportunity Index"}>
+                {overview?.product?.name || "Trade Opportunity Index"}
+              </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="tc-chip bg-[#14B8A6]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0D9488] tabular-nums">
+              <span className="tc-chip bg-[#E6F5F2] border border-[#0D9488]/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0D9488] tabular-nums">
                 {kpis?.avg_confidence_pct ?? 85}% conf
               </span>
               <button
@@ -136,7 +124,7 @@ export function LeftAnalyticsPanel({
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors ${
                   isDark
                     ? "border-white/20 bg-white/10 text-white hover:border-[#14B8A6]"
-                    : "border-[rgba(15,29,51,0.16)] bg-[#F7F4EC] text-[#0F1D33] hover:border-[#0D9488]"
+                    : "border-[#E6E3DC] bg-[#F7F6F2] text-[#0F1D33] hover:border-[#0D9488]"
                 }`}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
@@ -334,60 +322,6 @@ export function LeftAnalyticsPanel({
               );
             })
           )}
-        </div>
-      </div>
-
-      {/* Bottom-Left User Profile Chip & Quick Actions */}
-      <div
-        className={`flex shrink-0 items-center justify-between gap-2 rounded-[16px] border px-3 py-2.5 ${panelCls}`}
-      >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--tc-navy)] text-[11px] font-semibold text-white">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold">{user?.full_name || "Analyst"}</p>
-            <p className={`truncate text-[10px] ${mutedCls}`}>{orgName}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <Link
-            href="/app"
-            title="Command Centre"
-            aria-label="Command Centre"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
-              isDark
-                ? "border-white/15 hover:bg-white/10 text-white/80"
-                : "border-[var(--tc-border)] hover:border-[#14B8A6] text-[var(--tc-ink)]"
-            }`}
-          >
-            <Home className="h-3.5 w-3.5" />
-          </Link>
-          <Link
-            href="/app/transactions"
-            title="Transactions"
-            aria-label="Transactions"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
-              isDark
-                ? "border-white/15 hover:bg-white/10 text-white/80"
-                : "border-[var(--tc-border)] hover:border-[#14B8A6] text-[var(--tc-ink)]"
-            }`}
-          >
-            <FolderKanban className="h-3.5 w-3.5" />
-          </Link>
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Sign out"
-            aria-label="Sign out"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
-              isDark
-                ? "border-white/15 hover:bg-red-500/20 text-white/80"
-                : "border-[var(--tc-border)] hover:border-red-300 text-[var(--tc-ink-muted)]"
-            }`}
-          >
-            <LogOut className="h-3.5 w-3.5" />
-          </button>
         </div>
       </div>
     </aside>

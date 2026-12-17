@@ -201,12 +201,12 @@ export function RightIntelligencePanel({
   }, [incoterm, tariffSlider, freightIdx, fxRate, volumeUnits, sellingPrice, detail]);
 
   const panelCls = isDark
-    ? "bg-[#0F1D33]/95 border-white/15 text-white backdrop-blur-xl shadow-[0_18px_44px_rgba(0,0,0,0.52)]"
-    : "bg-[#FCFBF7]/95 border-[rgba(15,29,51,0.12)] text-[#0F1D33] backdrop-blur-xl shadow-[0_18px_44px_-12px_rgba(15,29,51,0.24)]";
+    ? "bg-[#0F1D33]/95 border-white/15 text-white shadow-[0_18px_44px_rgba(0,0,0,0.52)]"
+    : "bg-white/85 border-[#E6E3DC] text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.08),0_2px_8px_rgba(15,29,51,0.04)]";
   const subCls = isDark
     ? "bg-white/10 border-white/15"
-    : "bg-[#F7F4EC] border-[rgba(15,29,51,0.1)]";
-  const mutedCls = isDark ? "text-white/70" : "text-[#6C6961]";
+    : "bg-[#F7F6F2]/90 border-[#E6E3DC]";
+  const mutedCls = isDark ? "text-white/70" : "text-[#64748B]";
 
   const exportChecklistPdf = async () => {
     if (!detail?.tariffs_rules) return;
@@ -312,7 +312,7 @@ export function RightIntelligencePanel({
             <span className="text-2xl leading-none shrink-0">{detail.flag}</span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="truncate text-base font-semibold">{detail.name}</h2>
+                <h2 className="font-serif truncate text-[19px] font-medium leading-tight tracking-[-0.015em]">{detail.name}</h2>
                 {!detail.limited_data && detail.score_bundle.score !== null && (
                   <button
                     type="button"
@@ -414,7 +414,7 @@ export function RightIntelligencePanel({
       {/* Scrollable Active Tab Content */}
       <div className="tc-scroll-contain min-h-0 flex-1 overflow-y-auto p-4 space-y-4 text-xs">
         {detail.limited_data ? (
-          <div className="rounded-2xl border border-[var(--tc-amber)]/40 bg-[var(--tc-amber-soft)] p-4 text-[#8A5B0C] space-y-2">
+          <div className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF] p-4 text-[#3730A3] space-y-2">
             <div className="flex items-center gap-2 font-semibold">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>Limited Trade Intelligence Available</span>
@@ -500,8 +500,8 @@ export function RightIntelligencePanel({
                         <span
                           className={`tc-chip px-2 py-0.5 text-[10px] font-semibold ${
                             geminiInsight.sourceBadge === "Gemini Enriched"
-                              ? "bg-[#14B8A6]/20 text-[#0D9488]"
-                              : "bg-[#FBF3DF] text-[#78500D]"
+                              ? "bg-[#E6F5F2] text-[#0D9488]"
+                              : "bg-[#EEF2FF] text-[#4338CA]"
                           }`}
                         >
                           {geminiInsight.sourceBadge} · {geminiInsight.modelUsed}
@@ -518,7 +518,7 @@ export function RightIntelligencePanel({
                         )}
                       </div>
                       {geminiInsight.errorNotice && (
-                        <p className="text-[10px] text-[#78500D]">{geminiInsight.errorNotice}</p>
+                        <p className="text-[10px] text-[#4338CA]">{geminiInsight.errorNotice}</p>
                       )}
                       <p className="tc-indic-safe whitespace-pre-wrap break-words leading-relaxed">
                         {geminiInsight.markdown}
@@ -591,7 +591,7 @@ export function RightIntelligencePanel({
                           <p className="font-semibold leading-snug">{n.headline}</p>
                           <span
                             className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
-                              n.impact === "red" ? "bg-[#C84F55]" : n.impact === "amber" ? "bg-[#D69B36]" : "bg-[#31876B]"
+                              n.impact === "red" ? "bg-[#E11D48]" : n.impact === "amber" ? "bg-[#4F46E5]" : "bg-[#0D9488]"
                             }`}
                           />
                         </div>
@@ -679,8 +679,8 @@ export function RightIntelligencePanel({
                     <span
                       className={`tc-chip px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
                         detail.supply_gap.has_genuine_gap
-                          ? "bg-[#14B8A6]/20 text-[#0D9488]"
-                          : "bg-amber-500/20 text-[#9C6812]"
+                          ? "bg-[#E6F5F2] text-[#0D9488]"
+                          : "bg-[#EEF2FF] text-[#4338CA]"
                       }`}
                     >
                       {detail.supply_gap.classification.replace(/_/g, " ")}
@@ -787,7 +787,7 @@ export function RightIntelligencePanel({
                   ))}
                 </div>
 
-                <div className="rounded-xl border border-[var(--tc-amber)]/35 bg-[var(--tc-amber-soft)] p-3 text-[11px] text-[#8A5B0C] leading-relaxed">
+                <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-3 text-[11px] text-[#3730A3] leading-relaxed">
                   {detail.tariffs_rules.customs_disclaimer}
                 </div>
               </div>
@@ -1008,8 +1008,8 @@ export function RightIntelligencePanel({
                         <span
                           className={`tc-chip inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
                             ld.verified
-                              ? "bg-[#31876B]/20 text-[#168067]"
-                              : "bg-amber-500/20 text-[#9C6812]"
+                              ? "bg-[#E6F5F2] text-[#0D9488]"
+                              : "bg-[#EEF2FF] text-[#4338CA]"
                           }`}
                         >
                           {ld.verified ? <ShieldCheck className="h-2.5 w-2.5" /> : <ShieldAlert className="h-2.5 w-2.5" />}
@@ -1067,10 +1067,10 @@ export function RightIntelligencePanel({
                       <span
                         className={`tc-chip px-2 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
                           item.impact === "red"
-                            ? "bg-[#C84F55]/20 text-[#B91C1C]"
+                            ? "bg-[#FEF2F2] text-[#B91C1C]"
                             : item.impact === "amber"
-                              ? "bg-amber-500/20 text-[#9C6812]"
-                              : "bg-[#31876B]/20 text-[#168067]"
+                              ? "bg-[#EEF2FF] text-[#4338CA]"
+                              : "bg-[#E6F5F2] text-[#0D9488]"
                         }`}
                       >
                         {item.impact}
@@ -1115,7 +1115,7 @@ export function RightIntelligencePanel({
                 </div>
 
                 {detail.sources_confidence.missing_or_outdated.length > 0 && (
-                  <div className="rounded-xl border border-[var(--tc-amber)]/35 bg-[var(--tc-amber-soft)] p-3 text-[11px] text-[#8A5B0C] space-y-1">
+                  <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-3 text-[11px] text-[#3730A3] space-y-1">
                     <p className="font-semibold">Missing / Outdated Data Notices</p>
                     {detail.sources_confidence.missing_or_outdated.map((m, i) => (
                       <p key={i}>• {m}</p>
@@ -1170,13 +1170,14 @@ export function RightIntelligencePanel({
             onClick={onToggleOpen}
             title="Expand Destination Intelligence Drawer"
             aria-label="Expand Destination Intelligence Drawer"
+            style={{ backdropFilter: "blur(20px)" }}
             className={`tc-btn flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
           >
             <ChevronLeft className="h-3.5 w-3.5 opacity-75" />
             <span>{detail?.flag || "🌐"}</span>
-            <span className="truncate max-w-[120px]">{detail?.name || "Inspect Market"}</span>
+            <span className="truncate max-w-[120px] font-serif text-[13px] font-medium">{detail?.name || "Inspect Market"}</span>
             {detail?.score_bundle?.score != null && (
-              <span className="font-mono text-[11px] font-bold text-[#0D9488] tabular-nums">
+              <span className="font-mono text-[11px] font-bold text-[#4F46E5] tabular-nums">
                 {detail.score_bundle.score}
               </span>
             )}
@@ -1185,10 +1186,11 @@ export function RightIntelligencePanel({
       ) : (
         <aside
           aria-label="Country Intelligence Contextual Panel"
-          className="hidden lg:flex absolute top-3 bottom-3 right-3 w-[368px] xl:w-[396px] shrink-0 flex-col z-20 transition-all duration-300"
+          className="hidden lg:flex absolute top-3 bottom-3 right-3 w-[356px] xl:w-[376px] shrink-0 flex-col z-20 transition-all duration-300"
         >
           <div
-            className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border ${panelCls}`}
+            style={{ backdropFilter: "blur(20px)" }}
+            className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border ${panelCls}`}
           >
             {contentBody}
           </div>
