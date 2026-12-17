@@ -42,9 +42,9 @@ interface ParsedPolygon {
 }
 
 const EARTH_RADIUS = 1.0;
-const MIN_RADIUS = 1.48;
-const MAX_RADIUS = 4.65;
-const DEFAULT_RADIUS = 3.05;
+const MIN_RADIUS = 1.52;
+const MAX_RADIUS = 5.05;
+const DEFAULT_RADIUS = 3.65;
 const DEFAULT_FOV = 40;
 const MIN_FOV = 32;
 const MAX_FOV = 48;
@@ -217,9 +217,9 @@ export function PhotorealGlobe({
     const cores = navigator.hardwareConcurrency || 4;
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
     const autoTier: "8k" | "4k" | "2k" =
-      width >= 1100 && maxTexSize >= 8192 && cores >= 4
+      width >= 900 && maxTexSize >= 8192
         ? "8k"
-        : width >= 700 && maxTexSize >= 4096
+        : width >= 640 && maxTexSize >= 4096
           ? "4k"
           : "2k";
     const resolvedTier = stateRef.current.config.textureTier === "auto" ? autoTier : stateRef.current.config.textureTier;
@@ -390,19 +390,24 @@ export function PhotorealGlobe({
           float rim = pow(1.0 - max(dot(normalize(vNormalWorld), V), 0.0), 3.1);
 
           if (uPorcelain > 0.5) {
+            // Vivid Natural 8K NASA Blue Marble with rich deep-teal oceans, crisp tan/green landmass relief & cyan Fresnel rim
             float isOcean = smoothstep(0.28, 0.62, specMask);
-            float lum = dot(dayCol, vec3(0.299, 0.587, 0.114));
-            vec3 pastelLand = mix(vec3(0.82, 0.85, 0.87), vec3(0.64, 0.74, 0.76), smoothstep(0.18, 0.68, lum));
-            pastelLand = mix(pastelLand, dayCol * 1.18 + vec3(0.16, 0.18, 0.19), 0.36);
-            vec3 porcelainOcean = mix(vec3(0.88, 0.94, 0.98), vec3(0.81, 0.89, 0.95), latFactor * 0.6);
-            vec3 baseTone = mix(pastelLand, porcelainOcean, isOcean);
+            vec3 boosted = pow(max(dayCol, vec3(0.01)), vec3(0.88)) * 1.12;
+            vec3 deepTealOcean = mix(boosted, vec3(0.06, 0.34, 0.48), 0.38);
+            vec3 crispTerrain = boosted * vec3(1.06, 1.04, 0.98) + vec3(0.03, 0.04, 0.02);
+            vec3 naturalBase = mix(crispTerrain, deepTealOcean, isOcean);
 
-            vec3 studioKey = normalize(V * 0.72 + vec3(0.45, 0.62, 0.35));
-            float keyLit = 0.76 + 0.28 * max(dot(N, studioKey), 0.0);
-            float specHi = pow(max(dot(N, normalize(studioKey + V)), 0.0), 32.0) * isOcean * 0.18;
-            vec3 col = baseTone * keyLit + vec3(specHi);
-            vec3 porcelainRim = mix(vec3(0.28, 0.78, 0.88), vec3(0.39, 0.45, 0.95), 0.42);
-            col += porcelainRim * rim * 0.44;
+            vec3 sunLight = normalize(mix(normalize(uSunDir), normalize(V + vec3(0.35, 0.45, 0.25)), 0.48));
+            float sunNdl = dot(N, sunLight);
+            float dayMix = smoothstep(-0.35, 0.45, sunNdl);
+            vec3 H = normalize(sunLight + V);
+            float specHi = pow(max(dot(N, H), 0.0), 38.0) * isOcean * max(sunNdl, 0.0) * 0.46;
+
+            vec3 litSide = naturalBase * (0.48 + 0.72 * max(sunNdl, 0.0)) + vec3(0.55, 0.92, 1.0) * specHi;
+            vec3 softAmbientSide = naturalBase * 0.46 + vec3(0.03, 0.10, 0.15);
+            vec3 col = mix(softAmbientSide, litSide, dayMix);
+            vec3 cyanRim = vec3(0.08, 0.76, 0.92);
+            col += cyanRim * rim * 0.46;
             gl_FragColor = vec4(col, 1.0);
             return;
           }
@@ -565,10 +570,11 @@ export function PhotorealGlobe({
       }
     })();
 
-    // Natural Earth Country Borders + Spatial Lookup
+    // High-Resolution Natural Earth Country Borders + Spatial Lookup
     (async () => {
       try {
-        const resp = await fetch("/assets/globe/countries-110m.json");
+        let resp = await fetch("/assets/globe/countries-50m.json");
+        if (!resp.ok) resp = await fetch("/assets/globe/countries-110m.json");
         const topo = await resp.json();
         const geo = feature(topo, topo.objects.countries) as any;
         const parsed: ParsedPolygon[] = [];
@@ -611,9 +617,9 @@ export function PhotorealGlobe({
           polygonsRef.current = parsed;
           const bGeo = new THREE.BufferGeometry().setFromPoints(borderVertices);
           const bMat = new THREE.LineBasicMaterial({
-            color: stateRef.current.theme === "light" ? 0x64748b : 0xbae6fd,
+            color: stateRef.current.theme === "light" ? 0xe0f2fe : 0xbae6fd,
             transparent: true,
-            opacity: stateRef.current.theme === "light" ? 0.42 : 0.26,
+            opacity: stateRef.current.theme === "light" ? 0.34 : 0.26,
           });
           bordersGroup.add(new THREE.LineSegments(bGeo, bMat));
           bordersGroup.visible = stateRef.current.config.showBorders;
@@ -817,7 +823,7 @@ export function PhotorealGlobe({
       progress: number;
     } | null = null;
 
-    sceneRefs.current.flyToLatLng = (lat: number, lng: number, dist = 2.15) => {
+    sceneRefs.current.flyToLatLng = (lat: number, lng: number, dist = 3.52) => {
       const targetPos = latLngToVec3(lat, lng, 1.0);
       const endPhi = Math.acos(Math.max(-0.96, Math.min(0.96, targetPos.y)));
       const endTheta = Math.atan2(targetPos.z, targetPos.x);
@@ -1223,13 +1229,13 @@ export function PhotorealGlobe({
       refs.earthMat.uniforms.uPorcelain.value = theme === "light" ? 1.0 : 0.0;
       refs.earthMat.uniforms.uSeasonPhase.value = Math.sin(((month - 1) / 11) * Math.PI * 2);
     }
-    if (refs.cloudsMesh) refs.cloudsMesh.visible = config.showClouds && theme === "dark";
+    if (refs.cloudsMesh) refs.cloudsMesh.visible = config.showClouds;
     if (refs.bordersGroup) {
       refs.bordersGroup.visible = config.showBorders;
       refs.bordersGroup.children.forEach((ch: any) => {
         if (ch?.material) {
-          ch.material.color?.setHex?.(theme === "light" ? 0x64748b : 0xbae6fd);
-          ch.material.opacity = theme === "light" ? 0.42 : 0.26;
+          ch.material.color?.setHex?.(theme === "light" ? 0xe0f2fe : 0xbae6fd);
+          ch.material.opacity = theme === "light" ? 0.34 : 0.26;
         }
       });
     }
@@ -1252,17 +1258,17 @@ export function PhotorealGlobe({
     if (!selectedIso3) return;
     const match = countries.find((c) => c.iso3 === selectedIso3);
     if (match) {
-      sceneRefs.current.flyToLatLng?.(match.lat, match.lng, 2.08);
+      sceneRefs.current.flyToLatLng?.(match.lat, match.lng, 3.52);
     }
   }, [selectedIso3, countries]);
 
   return (
     <div
       ref={stageRef}
-      className={`relative h-full w-full select-none overflow-hidden rounded-[22px] border transition-colors ${
+      className={`relative h-full w-full select-none overflow-hidden transition-colors ${
         theme === "dark"
-          ? "bg-[radial-gradient(circle_at_50%_45%,#14233C_0%,#0B1526_65%,#070F1C_100%)] border-white/15 shadow-[0_18px_46px_rgba(0,0,0,0.5)]"
-          : "bg-[radial-gradient(circle_at_50%_46%,#FFFFFF_0%,#F7F6F2_56%,#EFECE4_100%)] border-[#E6E3DC] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
+          ? "bg-[radial-gradient(circle_at_50%_48%,#11223E_0%,#081020_65%,#040812_100%)]"
+          : "bg-[radial-gradient(circle_at_50%_48%,#F8FAFC_0%,#EEF2F6_62%,#E2E8F0_100%)]"
       }`}
     >
       <div
@@ -1280,15 +1286,15 @@ export function PhotorealGlobe({
         </div>
       )}
 
-      {/* Floating + / - / Reset Fit / Expand Scaling Control Rail inside unobstructed canvas */}
+      {/* Vertical Glass Zoom / Reset / Fullscreen Control Rail docked cleanly near Bottom-Right */}
       <div
         role="group"
         aria-label="Globe Scaling Controls"
         style={{ right: `${rightInsetPx > 0 ? rightInsetPx + 14 : 16}px` }}
-        className={`absolute top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 rounded-2xl border p-1.5 backdrop-blur-xl transition-[right] duration-300 ${
+        className={`pointer-events-auto absolute bottom-[106px] z-20 flex flex-col gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-[right] duration-300 ${
           theme === "dark"
             ? "border-white/15 bg-[#0F1D33]/85 text-white shadow-xl"
-            : "border-[#E6E3DC] bg-white/85 text-[#0F1D33] shadow-[0_12px_32px_-8px_rgba(15,29,51,0.12)]"
+            : "border-slate-900/10 bg-white/85 text-[#0F1D33] shadow-[0_12px_32px_-8px_rgba(15,29,51,0.12)]"
         }`}
       >
         <button
@@ -1342,13 +1348,13 @@ export function PhotorealGlobe({
         </button>
       </div>
 
-      {/* Telemetry Badge Docked Cleanly in Unobstructed Bottom-Left Canvas */}
+      {/* Subtle Telemetry Badge in Unobstructed Bottom-Left Canvas */}
       <div
         style={{ left: `${leftInsetPx > 0 ? leftInsetPx + 14 : 16}px` }}
-        className={`pointer-events-none absolute bottom-3 z-10 hidden sm:flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-mono backdrop-blur-xl transition-[left] duration-300 ${
+        className={`pointer-events-none absolute bottom-[106px] z-10 hidden xl:flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-mono backdrop-blur-xl transition-[left] duration-300 ${
           theme === "dark"
             ? "border-white/15 bg-[#0F1D33]/85 text-white/90"
-            : "border-[#E6E3DC] bg-white/80 text-[#334155] shadow-sm"
+            : "border-slate-900/10 bg-white/80 text-[#334155] shadow-sm"
         }`}
       >
         <span>NASA Blue &amp; Black Marble · {tierLabel}</span>

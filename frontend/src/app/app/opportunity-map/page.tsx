@@ -6,19 +6,20 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BookmarkPlus,
   Download,
+  GitCompareArrows,
   Moon,
-  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   X,
 } from "lucide-react";
 import { TradeCheckLogo } from "@/components/marketing/Navbar";
 import { GeminiSettingsModal } from "@/components/app/GeminiSettingsModal";
-import { EditorialSidebar } from "@/components/opportunity-map/EditorialSidebar";
 import { API_BASE, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PhotorealGlobe } from "@/components/opportunity-map/PhotorealGlobe";
@@ -58,7 +59,6 @@ export default function GlobalOpportunityMapPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("globe");
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [expandedStage, setExpandedStage] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(true);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(true);
   const [isDesktop, setIsDesktop] = useState(false);
@@ -389,7 +389,7 @@ export default function GlobalOpportunityMapPage() {
   const isDark = theme === "dark";
   const topBarCls = isDark
     ? "bg-[#0F1D33]/90 border-white/15 text-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
-    : "bg-white/85 border-[#E6E3DC] text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.08),0_2px_8px_rgba(15,29,51,0.04)]";
+    : "bg-white/85 border-slate-900/10 text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.10),0_2px_8px_rgba(15,29,51,0.04)]";
 
   const originObj: CatalogCountry = overview?.origin || {
     iso3: "IND",
@@ -407,386 +407,389 @@ export default function GlobalOpportunityMapPage() {
   const useFallbackMap = webglUnavailable || viewMode === "map";
   const effectiveLeftOpen = !expandedStage && leftDrawerOpen;
   const effectiveRightOpen = !expandedStage && rightDrawerOpen;
-  const globeLeftInsetPx = isDesktop && effectiveLeftOpen ? 312 : 0;
-  const globeRightInsetPx = isDesktop && effectiveRightOpen ? 388 : 0;
+  const globeLeftInsetPx = isDesktop && effectiveLeftOpen ? 300 : 0;
+  const globeRightInsetPx = isDesktop && effectiveRightOpen ? 322 : 0;
 
   return (
     <div
       data-tc-app
-      className={`h-[100dvh] w-full overflow-hidden p-2 lg:p-3 transition-colors duration-300 ${
-        isDark ? "bg-[#070E1A] text-white" : "bg-[#F7F6F2] text-[#0F1D33]"
+      className={`relative h-[100dvh] w-full overflow-hidden transition-colors duration-300 ${
+        isDark ? "bg-[#040812] text-white" : "bg-[#EEF2F6] text-[#0F1D33]"
       }`}
     >
-      <div className="mx-auto flex h-full w-full max-w-[1800px] gap-3 overflow-hidden">
-        {/* COLLAPSIBLE FROSTED EDITORIAL SIDEBAR */}
-        <EditorialSidebar
-          open={sidebarOpen && !expandedStage}
-          onToggleOpen={() => setSidebarOpen((v) => !v)}
-          theme={theme}
-          compareList={compareList}
-          allCountries={overview?.all_countries || []}
-          selectedIso3={selectedIso3}
-          onSelectCountry={(iso) => {
-            handleSelectCountry(iso);
-            setRightDrawerOpen(true);
-          }}
-          onRemoveCompare={handleToggleCompare}
-          onOpenConfig={() => setConfigOpen(true)}
-          onOpenScenarios={() => setScenariosOpen(true)}
-          onOpenCompare={() => void openCompareModal()}
-          onOpenReport={() => void openDecisionReport()}
-          onOpenGemini={() => setGeminiModalOpen(true)}
-          canExportReport={Boolean(selectedIso3)}
-          user={user}
-          orgName={activeOrg?.name || "VA LOGISTICS"}
-          onLogout={logout}
-        />
+      {/* FULL-VIEWPORT 3D EARTH OR 2D SATELLITE MAP BACKGROUND LAYER (inset: 0; z-index: 0) */}
+      <div className="fixed inset-0 z-0">
+        <div className={useFallbackMap ? "invisible pointer-events-none h-full w-full" : "h-full w-full"}>
+          <PhotorealGlobe
+            theme={theme}
+            viewMode={viewMode}
+            config={config}
+            month={month}
+            origin={originObj}
+            countries={overview?.countries || []}
+            tradeArcs={overview?.trade_arcs || []}
+            selectedIso3={selectedIso3}
+            hoveredIso3={hoveredIso3}
+            numIdToIso3={catalog?.num_id_to_iso3 || {}}
+            expandedStage={expandedStage}
+            onToggleExpandStage={() => setExpandedStage((v) => !v)}
+            leftInsetPx={globeLeftInsetPx}
+            rightInsetPx={globeRightInsetPx}
+            onHoverCountry={handleHoverCountry}
+            onSelectCountry={(iso) => {
+              handleSelectCountry(iso);
+              setRightDrawerOpen(true);
+            }}
+            onWebglUnavailable={() => setWebglUnavailable(true)}
+          />
+        </div>
 
-        {/* MAIN EDITORIAL WORKSPACE COLUMN */}
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-hidden">
-          {/* TOP BAR (Sidebar toggle + Title + Pill Search + Readable Selectors + Primary CTAs) */}
-          <header className="shrink-0 relative z-30">
-            <div
-              style={{ backdropFilter: "blur(20px)" }}
-              className={`flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border px-3.5 py-2 ${topBarCls}`}
-            >
-              {/* Left: Sidebar Toggle (when collapsed or mobile back) + Title Stack */}
-              <div className="flex items-center gap-2.5 min-w-0">
-                {(!sidebarOpen || expandedStage) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpandedStage(false);
-                      setSidebarOpen(true);
-                    }}
-                    title="Expand navigation sidebar"
-                    aria-label="Expand navigation sidebar"
-                    className={`hidden xl:inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                      isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-[#E6E3DC] bg-[#F7F6F2] hover:border-[#0D9488]"
-                    }`}
-                  >
-                    <PanelLeftOpen className="h-4 w-4" />
-                  </button>
-                )}
-                <Link
-                  href="/app/intelligence"
-                  aria-label="Back to Trade & HS Intel"
-                  className={`xl:hidden tc-btn inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-[#E6E3DC] bg-[#F7F6F2] hover:border-[#0D9488]"
-                  }`}
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                </Link>
-                <Link href="/app" className="xl:hidden hidden sm:block shrink-0" title="TradeCheck AI">
-                  <TradeCheckLogo />
-                </Link>
-                <div className="min-w-0">
-                  <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#0D9488] leading-none">
-                    Global Opportunity Map
-                  </p>
-                  <p className="mt-0.5 truncate text-xs font-semibold leading-tight">
-                    {activeOrg?.name || "VA LOGISTICS"} · {webglUnavailable ? "2D Satellite Mode" : "3D Trade Intelligence"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Center: Pill Search Input (Markets, HS Codes, Reports ⌘+Space) */}
-              <div className="relative flex-1 min-w-[210px] max-w-sm">
-                <div
-                  className={`flex h-9 items-center gap-2 rounded-full border px-3 transition-colors ${
-                    isDark
-                      ? "border-white/15 bg-white/5 focus-within:border-[#14B8A6]"
-                      : "border-[#E6E3DC] bg-[#F7F6F2] focus-within:border-[#0D9488] focus-within:bg-white"
-                  }`}
-                >
-                  <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-                  <input
-                    ref={topSearchRef}
-                    value={topSearch}
-                    onFocus={() => setTopSearchFocused(true)}
-                    onBlur={() => setTimeout(() => setTopSearchFocused(false), 160)}
-                    onChange={(e) => setTopSearch(e.target.value)}
-                    placeholder="Search markets, HS codes, or reports..."
-                    aria-label="Search markets, HS codes, or reports"
-                    className="min-w-0 flex-1 bg-transparent text-xs focus:outline-none placeholder:text-current/50"
-                  />
-                  <kbd
-                    className={`hidden sm:inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[9px] ${
-                      isDark ? "border-white/15 text-white/65" : "border-[#E6E3DC] bg-white text-[#64748B]"
-                    }`}
-                  >
-                    ⌘+Space
-                  </kbd>
-                </div>
-
-                {topSearchFocused &&
-                  topSearch.trim() &&
-                  (searchMatches.countries.length > 0 || searchMatches.products.length > 0) && (
-                    <div
-                      style={{ backdropFilter: "blur(20px)" }}
-                      className={`absolute left-0 right-0 top-11 z-50 rounded-[16px] border p-2 shadow-xl text-xs space-y-1 ${topBarCls}`}
-                    >
-                      {searchMatches.countries.map((c: any) => (
-                        <button
-                          key={c.iso3}
-                          type="button"
-                          onMouseDown={() => {
-                            handleSelectCountry(c.iso3);
-                            setRightDrawerOpen(true);
-                            setTopSearch("");
-                          }}
-                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-[#0D9488]/10"
-                        >
-                          <span className="font-semibold">
-                            {c.flag} {c.name} ({c.iso3})
-                          </span>
-                          <span className="font-mono text-[10px] text-[#0D9488]">{c.score ?? "Limited"}</span>
-                        </button>
-                      ))}
-                      {searchMatches.products.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onMouseDown={() => {
-                            setSelectedProduct(p.id);
-                            setTopSearch("");
-                          }}
-                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-[#4F46E5]/10"
-                        >
-                          <span className="truncate font-semibold">{p.name}</span>
-                          <span className="font-mono text-[10px] text-[#4F46E5]">HS {p.hs_code}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-              </div>
-
-              {/* Right: Readable Product & Origin Dropdowns + Theme + Primary CTAs */}
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Select Product or Material"
-                  value={selectedProduct}
-                  onChange={(e) => setSelectedProduct(e.target.value)}
-                  className={`h-9 min-w-[210px] max-w-[275px] rounded-xl border px-3 text-xs font-semibold focus:outline-none ${
-                    isDark
-                      ? "border-white/15 bg-[#0F1D33] text-white"
-                      : "border-[#E6E3DC] bg-[#F7F6F2] text-[#0F1D33]"
-                  }`}
-                >
-                  {(catalog?.products || []).map((p) => (
-                    <option key={p.id} value={p.id} className="text-slate-900">
-                      {p.name} ({p.hs_code})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Select Origin Country"
-                  value={selectedOrigin}
-                  onChange={(e) => setSelectedOrigin(e.target.value)}
-                  className={`h-9 min-w-[155px] max-w-[210px] rounded-xl border px-3 text-xs font-semibold focus:outline-none ${
-                    isDark
-                      ? "border-white/15 bg-[#0F1D33] text-white"
-                      : "border-[#E6E3DC] bg-[#F7F6F2] text-[#0F1D33]"
-                  }`}
-                >
-                  {(catalog?.countries || []).map((c) => (
-                    <option key={c.iso3} value={c.iso3} className="text-slate-900">
-                      Origin: {c.flag} {c.name}
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-                  aria-label="Toggle Light Alabaster or Dark Analyst Theme"
-                  title={isDark ? "Switch to Light Frosted Alabaster" : "Switch to Dark Space Mode"}
-                  className={`tc-btn inline-flex h-9 w-9 items-center justify-center border transition-colors ${
-                    isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-[#E6E3DC] bg-[#F7F6F2] hover:border-[#0D9488]"
-                  }`}
-                >
-                  {isDark ? <Sun className="h-4 w-4 text-cyan-300" /> : <Moon className="h-4 w-4 text-[#0F1D33]" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void openDecisionReport()}
-                  disabled={!selectedIso3}
-                  title="Generate & export Trade Decision Report PDF"
-                  className="tc-btn inline-flex h-9 items-center gap-1.5 bg-[#0F1D33] px-3 text-[11px] font-semibold text-white hover:bg-[#1E293B]"
-                >
-                  <Download className="h-3.5 w-3.5 text-[#14B8A6]" />
-                  <span className="hidden sm:inline">Export Report</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilterMode("all");
-                    setSelectedIso3(null);
-                    setExpandedStage(false);
-                    void refetchOverview();
-                  }}
-                  title="Reset filters and run fresh corridor scan"
-                  className="tc-btn inline-flex h-9 items-center gap-1.5 bg-[#0D9488] px-3 text-[11px] font-semibold text-white hover:bg-[#0B7D73]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">New Analysis</span>
-                </button>
-              </div>
-            </div>
-          </header>
-
-          {/* FULL-CANVAS CENTERPIECE 3D EARTH + FLOATING HUD DRAWERS */}
-          <div className="relative min-h-0 flex-1 rounded-[22px] overflow-hidden">
-            {/* Unobstructed Full-Width Earth & Instant 2D Map Canvas */}
-            <div className="absolute inset-0 z-0">
-              <div className={useFallbackMap ? "invisible pointer-events-none h-full w-full" : "h-full w-full"}>
-                <PhotorealGlobe
-                  theme={theme}
-                  viewMode={viewMode}
-                  config={config}
-                  month={month}
-                  origin={originObj}
-                  countries={overview?.countries || []}
-                  tradeArcs={overview?.trade_arcs || []}
-                  selectedIso3={selectedIso3}
-                  hoveredIso3={hoveredIso3}
-                  numIdToIso3={catalog?.num_id_to_iso3 || {}}
-                  expandedStage={expandedStage}
-                  onToggleExpandStage={() => setExpandedStage((v) => !v)}
-                  leftInsetPx={globeLeftInsetPx}
-                  rightInsetPx={globeRightInsetPx}
-                  onHoverCountry={handleHoverCountry}
-                  onSelectCountry={(iso) => {
-                    handleSelectCountry(iso);
-                    setRightDrawerOpen(true);
-                  }}
-                  onWebglUnavailable={() => setWebglUnavailable(true)}
-                />
-              </div>
-
-              {useFallbackMap && (
-                <div className="absolute inset-0 z-10">
-                  <SatelliteFallbackMap
-                    theme={theme}
-                    origin={originObj}
-                    countries={overview?.countries || []}
-                    tradeArcs={overview?.trade_arcs || []}
-                    selectedIso3={selectedIso3}
-                    numIdToIso3={catalog?.num_id_to_iso3 || {}}
-                    onHoverCountry={handleHoverCountry}
-                    onSelectCountry={(iso) => {
-                      handleSelectCountry(iso);
-                      setRightDrawerOpen(true);
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Left Collapsible Floating MARKET PULSE Card */}
-            <LeftAnalyticsPanel
-              open={effectiveLeftOpen}
-              onToggleOpen={() => {
-                if (expandedStage) {
-                  setExpandedStage(false);
-                  setLeftDrawerOpen(true);
-                } else {
-                  setLeftDrawerOpen((v) => !v);
-                }
-              }}
+        {useFallbackMap && (
+          <div className="absolute inset-0 z-10">
+            <SatelliteFallbackMap
               theme={theme}
-              overview={overview || null}
-              loading={overviewLoading}
-              filterMode={filterMode}
-              onChangeFilter={setFilterMode}
+              origin={originObj}
+              countries={overview?.countries || []}
+              tradeArcs={overview?.trade_arcs || []}
               selectedIso3={selectedIso3}
-              compareList={compareList}
+              numIdToIso3={catalog?.num_id_to_iso3 || {}}
+              onHoverCountry={handleHoverCountry}
               onSelectCountry={(iso) => {
                 handleSelectCountry(iso);
                 setRightDrawerOpen(true);
               }}
-              onToggleCompare={handleToggleCompare}
-            />
-
-            {/* Compact Frosted Country Callout Card */}
-            <HoverPeekCard
-              peek={hoverPeek}
-              position={hoverPos}
-              theme={theme}
-              leftInsetPx={globeLeftInsetPx}
-              rightInsetPx={globeRightInsetPx}
-              onSelect={() => {
-                if (hoverPeek) {
-                  handleSelectCountry(hoverPeek.iso3);
-                  setRightDrawerOpen(true);
-                }
-              }}
-              onClose={() => {
-                setHoveredIso3(null);
-                setHoverPos(null);
-                setHoverPeek(null);
-              }}
-            />
-
-            {/* Right Collapsible Floating Destination Intelligence Drawer */}
-            <RightIntelligencePanel
-              open={effectiveRightOpen}
-              onToggleOpen={() => {
-                if (expandedStage) {
-                  setExpandedStage(false);
-                  setRightDrawerOpen(true);
-                } else {
-                  setRightDrawerOpen((v) => !v);
-                }
-              }}
-              theme={theme}
-              detail={countryDetail || null}
-              loading={detailLoading}
-              activeTab={activeTab}
-              onChangeTab={setActiveTab}
-              compareList={compareList}
-              onToggleCompare={handleToggleCompare}
-              onOpenReport={() => void openDecisionReport()}
-              onOpenWhyScore={() => setWhyScoreOpen(true)}
-              onAskMusafir={(p) => void handleAskMusafir(p)}
-              onCloseMobileSelection={() => setSelectedIso3(null)}
-              isFollowingAlert={isFollowingAlert}
-              onToggleAlert={(act) => void handleToggleAlert(act)}
             />
           </div>
-
-          {/* CONSOLIDATED FROSTED-GLASS BOTTOM DOCK */}
-          <BottomHUD
-            theme={theme}
-            viewMode={viewMode}
-            onChangeViewMode={setViewMode}
-            timeframe={timeframe}
-            onChangeTimeframe={setTimeframe}
-            month={month}
-            onChangeMonth={setMonth}
-            compareList={compareList}
-            allCountries={overview?.all_countries || []}
-            onRemoveCompare={handleToggleCompare}
-            onOpenCompareModal={() => void openCompareModal()}
-            origin={originObj}
-            selectedCountry={activeMarker}
-            filterMode={filterMode}
-            onChangeFilter={setFilterMode}
-            musafirInput={musafirInput}
-            onChangeMusafirInput={setMusafirInput}
-            onAskMusafir={(q) => void handleAskMusafir(q)}
-            musafirAnswer={musafirAnswer}
-            musafirLoading={musafirLoading}
-            onDismissMusafir={() => setMusafirAnswer(null)}
-            cachePolicy={overview?.cache_policy || "Stats 48h · Tariffs 72h · News 3h"}
-            userName={user?.full_name || "AKSHIT"}
-            orgName={activeOrg?.name || "VA LOGISTICS"}
-          />
-        </div>
+        )}
       </div>
+
+      {/* DETACHED TOP FLOATING ISLANDS (pointer-events: none on wrapper so open sky/globe stays draggable) */}
+      <header className="pointer-events-none fixed inset-x-3 top-3 z-30 flex flex-wrap items-start justify-between gap-3">
+        {/* TOP-LEFT ISLAND: Brand Badge, Non-Truncated Product & Origin Dropdowns, Configuration / New Scenario / Compare */}
+        <div
+          style={{ backdropFilter: "blur(20px)" }}
+          className={`pointer-events-auto max-w-[min(100%,780px)] rounded-[18px] border px-3 py-1.5 flex flex-col gap-1.5 ${topBarCls}`}
+        >
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <Link
+              href="/app/intelligence"
+              aria-label="Back to Trade & HS Intel"
+              title="Back to Trade & HS Intel"
+              className={`tc-btn inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </Link>
+            <Link href="/app" className="hidden sm:block shrink-0" title="TradeCheck AI">
+              <TradeCheckLogo />
+            </Link>
+            <div className="min-w-0 pr-1">
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#0D9488] leading-none whitespace-nowrap">
+                Global Opportunity Map
+              </p>
+              <p className="mt-0.5 truncate text-[11px] font-semibold leading-tight whitespace-nowrap">
+                {activeOrg?.name || "VA LOGISTICS"} · {webglUnavailable ? "2D Satellite" : "3D Trade Intel"}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 ml-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfigOpen(true)}
+                className={`tc-btn inline-flex h-7 items-center gap-1 border px-2.5 text-[10px] font-semibold transition-colors ${
+                  isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3 text-[#0D9488]" />
+                <span>Configuration</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setScenariosOpen(true)}
+                className={`tc-btn inline-flex h-7 items-center gap-1 border px-2.5 text-[10px] font-semibold transition-colors ${
+                  isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+                }`}
+              >
+                <BookmarkPlus className="h-3 w-3 text-[#0D9488]" />
+                <span>New Scenario</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void openCompareModal()}
+                className={`tc-btn inline-flex h-7 items-center gap-1 border px-2.5 text-[10px] font-semibold transition-colors ${
+                  isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+                }`}
+              >
+                <GitCompareArrows className="h-3 w-3 text-[#4F46E5]" />
+                <span>Compare ({compareList.length}/4)</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Select Product or Material"
+              value={selectedProduct}
+              onChange={(e) => setSelectedProduct(e.target.value)}
+              className={`h-8 min-w-[240px] max-w-[360px] rounded-xl border px-2.5 text-xs font-semibold focus:outline-none ${
+                isDark
+                  ? "border-white/15 bg-[#0F1D33] text-white"
+                  : "border-slate-900/10 bg-[#F8FAFC] text-[#0F1D33]"
+              }`}
+            >
+              {(catalog?.products || []).map((p) => (
+                <option key={p.id} value={p.id} className="text-slate-900">
+                  {p.name} ({p.hs_code})
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Select Origin Country"
+              value={selectedOrigin}
+              onChange={(e) => setSelectedOrigin(e.target.value)}
+              className={`h-8 min-w-[165px] max-w-[220px] rounded-xl border px-2.5 text-xs font-semibold focus:outline-none ${
+                isDark
+                  ? "border-white/15 bg-[#0F1D33] text-white"
+                  : "border-slate-900/10 bg-[#F8FAFC] text-[#0F1D33]"
+              }`}
+            >
+              {(catalog?.countries || []).map((c) => (
+                <option key={c.iso3} value={c.iso3} className="text-slate-900">
+                  Origin: {c.flag} {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* TOP-RIGHT ISLAND: Search Pill (⌘+Space), Theme Toggle, Gemini Key, Export Report, New Analysis */}
+        <div
+          style={{ backdropFilter: "blur(20px)" }}
+          className={`pointer-events-auto rounded-[20px] border px-3 py-2 flex flex-wrap items-center gap-2 ${topBarCls}`}
+        >
+          <div className="relative min-w-[210px] sm:w-[270px]">
+            <div
+              className={`flex h-8 items-center gap-2 rounded-full border px-3 transition-colors ${
+                isDark
+                  ? "border-white/15 bg-white/5 focus-within:border-[#14B8A6]"
+                  : "border-slate-900/10 bg-[#F8FAFC] focus-within:border-[#0D9488] focus-within:bg-white"
+              }`}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+              <input
+                ref={topSearchRef}
+                value={topSearch}
+                onFocus={() => setTopSearchFocused(true)}
+                onBlur={() => setTimeout(() => setTopSearchFocused(false), 160)}
+                onChange={(e) => setTopSearch(e.target.value)}
+                placeholder="Search markets, HS codes, or reports..."
+                aria-label="Search markets, HS codes, or reports"
+                className="min-w-0 flex-1 bg-transparent text-xs focus:outline-none placeholder:text-current/50"
+              />
+              <kbd
+                className={`hidden sm:inline-flex items-center rounded border px-1 py-0.5 font-mono text-[9px] ${
+                  isDark ? "border-white/15 text-white/65" : "border-slate-900/10 bg-white text-[#64748B]"
+                }`}
+              >
+                ⌘+Space
+              </kbd>
+            </div>
+
+            {topSearchFocused &&
+              topSearch.trim() &&
+              (searchMatches.countries.length > 0 || searchMatches.products.length > 0) && (
+                <div
+                  style={{ backdropFilter: "blur(20px)" }}
+                  className={`absolute left-0 right-0 top-10 z-50 rounded-[16px] border p-2 shadow-xl text-xs space-y-1 ${topBarCls}`}
+                >
+                  {searchMatches.countries.map((c: any) => (
+                    <button
+                      key={c.iso3}
+                      type="button"
+                      onMouseDown={() => {
+                        handleSelectCountry(c.iso3);
+                        setRightDrawerOpen(true);
+                        setTopSearch("");
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-[#0D9488]/10"
+                    >
+                      <span className="font-semibold">
+                        {c.flag} {c.name} ({c.iso3})
+                      </span>
+                      <span className="font-mono text-[10px] text-[#0D9488]">{c.score ?? "Limited"}</span>
+                    </button>
+                  ))}
+                  {searchMatches.products.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onMouseDown={() => {
+                        setSelectedProduct(p.id);
+                        setTopSearch("");
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-[#4F46E5]/10"
+                    >
+                      <span className="truncate font-semibold">{p.name}</span>
+                      <span className="font-mono text-[10px] text-[#4F46E5]">HS {p.hs_code}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setGeminiModalOpen(true)}
+            title="Configure Gemini Deep Insight API & model"
+            aria-label="Configure Optional Gemini API Key"
+            className={`tc-btn inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+              isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#0D9488]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            aria-label="Toggle Light Mist or Dark Space Theme"
+            title={isDark ? "Switch to Cool Mist Light Mode" : "Switch to Dark Space Mode"}
+            className={`tc-btn inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+              isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+            }`}
+          >
+            {isDark ? <Sun className="h-3.5 w-3.5 text-cyan-300" /> : <Moon className="h-3.5 w-3.5 text-[#0F1D33]" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void openDecisionReport()}
+            disabled={!selectedIso3}
+            title="Generate & export Trade Decision Report PDF"
+            className="tc-btn inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0F1D33] px-3 text-[11px] font-semibold text-white hover:bg-[#1E293B]"
+          >
+            <Download className="h-3.5 w-3.5 text-[#14B8A6]" />
+            <span className="hidden sm:inline">Export Report</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterMode("all");
+              setSelectedIso3(null);
+              setExpandedStage(false);
+              void refetchOverview();
+            }}
+            title="Reset filters and run fresh corridor scan"
+            className="tc-btn inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0D9488] px-3 text-[11px] font-semibold text-white hover:bg-[#0B7D73]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">New Analysis</span>
+          </button>
+        </div>
+      </header>
+
+      {/* FLOATING LEFT MARKET PULSE DRAWER (~288px) */}
+      <LeftAnalyticsPanel
+        open={effectiveLeftOpen}
+        onToggleOpen={() => {
+          if (expandedStage) {
+            setExpandedStage(false);
+            setLeftDrawerOpen(true);
+          } else {
+            setLeftDrawerOpen((v) => !v);
+          }
+        }}
+        theme={theme}
+        overview={overview || null}
+        loading={overviewLoading}
+        filterMode={filterMode}
+        onChangeFilter={setFilterMode}
+        selectedIso3={selectedIso3}
+        compareList={compareList}
+        onSelectCountry={(iso) => {
+          handleSelectCountry(iso);
+          setRightDrawerOpen(true);
+        }}
+        onToggleCompare={handleToggleCompare}
+      />
+
+      {/* COMPACT FROSTED COUNTRY CALLOUT */}
+      <HoverPeekCard
+        peek={hoverPeek}
+        position={hoverPos}
+        theme={theme}
+        leftInsetPx={globeLeftInsetPx}
+        rightInsetPx={globeRightInsetPx}
+        onSelect={() => {
+          if (hoverPeek) {
+            handleSelectCountry(hoverPeek.iso3);
+            setRightDrawerOpen(true);
+          }
+        }}
+        onClose={() => {
+          setHoveredIso3(null);
+          setHoverPos(null);
+          setHoverPeek(null);
+        }}
+      />
+
+      {/* FLOATING RIGHT DESTINATION INTELLIGENCE DRAWER (~310px, collapsible) */}
+      <RightIntelligencePanel
+        open={effectiveRightOpen}
+        onToggleOpen={() => {
+          if (expandedStage) {
+            setExpandedStage(false);
+            setRightDrawerOpen(true);
+          } else {
+            setRightDrawerOpen((v) => !v);
+          }
+        }}
+        theme={theme}
+        detail={countryDetail || null}
+        loading={detailLoading}
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
+        compareList={compareList}
+        onToggleCompare={handleToggleCompare}
+        onOpenReport={() => void openDecisionReport()}
+        onOpenWhyScore={() => setWhyScoreOpen(true)}
+        onAskMusafir={(p) => void handleAskMusafir(p)}
+        onCloseMobileSelection={() => setSelectedIso3(null)}
+        isFollowingAlert={isFollowingAlert}
+        onToggleAlert={(act) => void handleToggleAlert(act)}
+      />
+
+      {/* DETACHED FLOATING BOTTOM HUD GROUPS */}
+      <BottomHUD
+        theme={theme}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
+        timeframe={timeframe}
+        onChangeTimeframe={setTimeframe}
+        month={month}
+        onChangeMonth={setMonth}
+        compareList={compareList}
+        allCountries={overview?.all_countries || []}
+        onRemoveCompare={handleToggleCompare}
+        onOpenCompareModal={() => void openCompareModal()}
+        origin={originObj}
+        selectedCountry={activeMarker}
+        filterMode={filterMode}
+        onChangeFilter={setFilterMode}
+        musafirInput={musafirInput}
+        onChangeMusafirInput={setMusafirInput}
+        onAskMusafir={(q) => void handleAskMusafir(q)}
+        musafirAnswer={musafirAnswer}
+        musafirLoading={musafirLoading}
+        onDismissMusafir={() => setMusafirAnswer(null)}
+        cachePolicy={overview?.cache_policy || "Stats 48h · Tariffs 72h · News 3h"}
+        userName={user?.full_name || "AKSHIT"}
+        orgName={activeOrg?.name || "VA LOGISTICS"}
+        onLogout={logout}
+      />
 
       {/* MODALS */}
         <ConfigurationModal open={configOpen} onClose={() => setConfigOpen(false)} theme={theme} config={config} onChangeConfig={setConfig} />

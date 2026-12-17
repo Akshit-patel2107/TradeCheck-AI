@@ -75,9 +75,9 @@ export function HoverPeekCard({
   const winW = typeof window !== "undefined" ? window.innerWidth : 1440;
   const winH = typeof window !== "undefined" ? window.innerHeight : 900;
   const minLeft = winW >= 1024 ? Math.max(24, leftInsetPx + 16) : 16;
-  const maxRight = winW >= 1024 ? Math.max(minLeft, winW - rightInsetPx - 360) : winW - 308;
+  const maxRight = winW >= 1024 ? Math.max(minLeft, winW - rightInsetPx - 320) : winW - 300;
   const left = Math.min(Math.max(minLeft, position.x + 18), maxRight);
-  const top = Math.min(Math.max(98, position.y - 24), winH - 330);
+  const top = Math.min(Math.max(118, position.y - 24), winH - 310);
 
   return (
     <div

@@ -69,14 +69,14 @@ export function LeftAnalyticsPanel({
 
   if (!open) {
     return (
-      <div className="hidden lg:flex absolute top-3 left-3 z-20">
+      <div className="pointer-events-none hidden lg:flex fixed top-[116px] left-3 z-20">
         <button
           type="button"
           onClick={onToggleOpen}
           title="Expand Market Pulse Panel"
           aria-label="Expand Market Pulse Panel"
           style={{ backdropFilter: "blur(20px)" }}
-          className={`tc-btn flex items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
+          className={`pointer-events-auto tc-btn flex items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
         >
           <span className="h-2 w-2 rounded-full bg-[#0D9488]" />
           <span className="font-serif text-[13px] font-medium">Market Pulse</span>
@@ -92,12 +92,12 @@ export function LeftAnalyticsPanel({
   return (
     <aside
       aria-label="Opportunity KPIs and Top Ranked Markets"
-      className="hidden lg:flex absolute top-3 bottom-3 left-3 w-[288px] xl:w-[300px] shrink-0 flex-col z-20 transition-all duration-300"
+      className="pointer-events-none hidden lg:flex fixed top-[116px] bottom-[108px] left-3 w-[288px] shrink-0 flex-col z-20 transition-all duration-300"
     >
       {/* Floating Frosted Market Pulse Card */}
       <div
         style={{ backdropFilter: "blur(20px)" }}
-        className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border ${panelCls}`}
+        className={`pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border ${panelCls}`}
       >
         <div className="shrink-0 space-y-2.5 border-b border-current/10 p-3.5">
           <div className="flex items-start justify-between gap-2">

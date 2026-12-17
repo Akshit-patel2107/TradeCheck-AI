@@ -312,7 +312,9 @@ export function RightIntelligencePanel({
             <span className="text-2xl leading-none shrink-0">{detail.flag}</span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="font-serif truncate text-[19px] font-medium leading-tight tracking-[-0.015em]">{detail.name}</h2>
+                <h2 className="font-serif truncate text-[17px] font-medium leading-tight tracking-[-0.015em]">
+                  {detail.iso2 ? `${detail.iso2} ` : ""}{detail.name}
+                </h2>
                 {!detail.limited_data && detail.score_bundle.score !== null && (
                   <button
                     type="button"
@@ -1164,14 +1166,14 @@ export function RightIntelligencePanel({
     <>
       {/* Desktop Right Collapsible Floating Drawer */}
       {!open ? (
-        <div className="hidden lg:flex absolute top-3 right-3 z-20">
+        <div className="pointer-events-none hidden lg:flex fixed top-[74px] right-3 z-20">
           <button
             type="button"
             onClick={onToggleOpen}
             title="Expand Destination Intelligence Drawer"
             aria-label="Expand Destination Intelligence Drawer"
             style={{ backdropFilter: "blur(20px)" }}
-            className={`tc-btn flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
+            className={`pointer-events-auto tc-btn flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all hover:border-[#0D9488] ${panelCls}`}
           >
             <ChevronLeft className="h-3.5 w-3.5 opacity-75" />
             <span>{detail?.flag || "🌐"}</span>
@@ -1186,11 +1188,11 @@ export function RightIntelligencePanel({
       ) : (
         <aside
           aria-label="Country Intelligence Contextual Panel"
-          className="hidden lg:flex absolute top-3 bottom-3 right-3 w-[356px] xl:w-[376px] shrink-0 flex-col z-20 transition-all duration-300"
+          className="pointer-events-none hidden lg:flex fixed top-[74px] bottom-[106px] right-3 w-[310px] shrink-0 flex-col z-20 transition-all duration-300"
         >
           <div
             style={{ backdropFilter: "blur(20px)" }}
-            className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border ${panelCls}`}
+            className={`pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border ${panelCls}`}
           >
             {contentBody}
           </div>

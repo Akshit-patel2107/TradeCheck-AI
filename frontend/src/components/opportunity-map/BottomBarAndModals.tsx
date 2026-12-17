@@ -4,8 +4,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   Download,
+  FolderKanban,
   Globe2,
+  Home,
   Loader2,
+  LogOut,
   Map as MapIcon,
   Mic,
   Route,
@@ -52,6 +55,7 @@ interface BottomHUDProps {
   cachePolicy: string;
   userName?: string;
   orgName?: string;
+  onLogout?: () => void;
 }
 
 export function BottomHUD({
@@ -79,18 +83,25 @@ export function BottomHUD({
   cachePolicy,
   userName = "AKSHIT",
   orgName = "VA LOGISTICS",
+  onLogout,
 }: BottomHUDProps) {
   const isDark = theme === "dark";
   const glassCls = isDark
     ? "bg-[#0F1D33]/90 border-white/15 text-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
-    : "bg-white/85 border-[#E6E3DC] text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.08),0_2px_8px_rgba(15,29,51,0.04)]";
+    : "bg-white/85 border-slate-900/10 text-[#0F1D33] shadow-[0_12px_36px_-10px_rgba(15,29,51,0.10),0_2px_8px_rgba(15,29,51,0.04)]";
   const mutedCls = isDark ? "text-white/65" : "text-[#64748B]";
 
+  const initials = (userName || "A")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() || "")
+    .join("");
+
   return (
-    <div className="relative shrink-0 z-30">
-      {/* Grounded MUSAFIR Inline Reply Bubble (floats cleanly above dock) */}
+    <div className="pointer-events-none fixed inset-x-3 bottom-3 z-30 flex flex-col gap-2">
+      {/* Grounded MUSAFIR Inline Reply Bubble */}
       {musafirAnswer && (
-        <div className="absolute bottom-full inset-x-0 mb-2 z-40 mx-auto w-auto max-w-2xl">
+        <div className="pointer-events-auto mx-auto w-full max-w-xl">
           <div style={{ backdropFilter: "blur(20px)" }} className={`rounded-[18px] border px-4 py-3 text-xs shadow-xl ${glassCls}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-start gap-2">
@@ -125,75 +136,143 @@ export function BottomHUD({
         </div>
       )}
 
-      {/* SLEEK CONSOLIDATED FROSTED-GLASS BOTTOM DOCK */}
-      <div
-        style={{ backdropFilter: "blur(20px)" }}
-        className={`rounded-[22px] border px-3.5 py-2.5 flex flex-col gap-2 ${glassCls}`}
-      >
-        {/* Row 1: Compact Profile Pill | View Switcher | MUSAFIR AI Prompt Bar | Compare Chips */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <Link
-              href="/app"
-              title={`${userName} · ${orgName} Command Centre`}
-              className={`inline-flex items-center gap-2 rounded-full border pl-1 pr-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                isDark
-                  ? "border-white/15 bg-white/5 hover:border-[#14B8A6]"
-                  : "border-[#E6E3DC] bg-[#F7F6F2] hover:border-[#0D9488]"
-              }`}
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F1D33] text-[10px] font-bold text-white">
-                {userName?.[0]?.toUpperCase() || "A"}
-              </span>
-              <span className="hidden sm:inline truncate max-w-[130px]">
-                {userName} · {orgName}
-              </span>
-            </Link>
+      {/* DETACHED FLOATING BOTTOM ISLANDS (Bottom-Left | Bottom-Center | Bottom-Right) */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2.5">
+        {/* BOTTOM-LEFT: Quick Filters + Active Corridor Arc Pill + AKSHIT · VA LOGISTICS Profile Card */}
+        <div className="pointer-events-auto hidden lg:flex flex-col items-start gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {selectedCountry && (
+              <div
+                style={{ backdropFilter: "blur(20px)" }}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] ${glassCls}`}
+              >
+                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[#0D9488]">
+                  Active Corridor
+                </span>
+                <span className="font-semibold whitespace-nowrap">
+                  {origin.flag} {origin.iso3} → {selectedCountry.flag} {selectedCountry.iso3}
+                </span>
+                <span className={`font-mono text-[10px] ${mutedCls} whitespace-nowrap`}>
+                  · {selectedCountry.transit_days}d ({selectedCountry.freight_basis})
+                </span>
+                <svg width="42" height="14" viewBox="0 0 76 28" aria-hidden="true" className="shrink-0">
+                  <path d="M6 22 Q 38 2, 70 18" stroke="#4F46E5" strokeWidth="2.5" fill="none" strokeDasharray="3 2" />
+                  <circle cx="6" cy="22" r="3" fill="#06B6D4" />
+                  <circle cx="70" cy="18" r="3.5" fill="#0D9488" />
+                </svg>
+              </div>
+            )}
 
-            <div
-              className={`flex items-center gap-0.5 rounded-full border p-0.5 ${
-                isDark ? "border-white/15 bg-white/5" : "border-[#E6E3DC] bg-[#F7F6F2]"
-              }`}
-            >
-              {[
-                { id: "globe" as ViewMode, label: "Globe", icon: Globe2 },
-                { id: "map" as ViewMode, label: "Map", icon: MapIcon },
-                { id: "routes" as ViewMode, label: "Routes", icon: Route },
-              ].map((v) => {
-                const Icon = v.icon;
-                const active = viewMode === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => onChangeViewMode(v.id)}
-                    className={`tc-chip inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? isDark
-                          ? "bg-[#0D9488] text-white shadow-sm"
-                          : "bg-[#0F1D33] text-white shadow-sm"
-                        : isDark
-                          ? "text-white/80 hover:bg-white/10"
-                          : "text-[#0F1D33] hover:bg-black/5"
-                    }`}
-                  >
-                    <Icon className={`h-3.5 w-3.5 ${active ? "text-[#14B8A6]" : ""}`} />
-                    <span>{v.label}</span>
-                  </button>
-                );
-              })}
+            <div className="flex items-center gap-1">
+              {(["all", "genuine_gap", "high_score"] as FilterMode[]).map((fm) => (
+                <button
+                  key={fm}
+                  type="button"
+                  onClick={() => onChangeFilter(fm)}
+                  style={{ backdropFilter: "blur(20px)" }}
+                  className={`tc-chip tc-btn border px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                    filterMode === fm ? "border-[#0D9488] bg-[#0D9488] text-white" : glassCls
+                  }`}
+                >
+                  {fm === "all" ? "All" : fm === "genuine_gap" ? "Genuine Gap" : "Top 72+"}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Center: MUSAFIR AI Command Prompt Bar */}
+          <div
+            style={{ backdropFilter: "blur(20px)" }}
+            className={`inline-flex items-center gap-3 rounded-[16px] border px-3 py-1.5 ${glassCls}`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0F1D33] text-[10px] font-semibold text-white">
+                {initials}
+              </div>
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-[11px] font-semibold">{userName}</p>
+                <p className={`truncate text-[9px] font-mono ${mutedCls}`}>{orgName}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <Link
+                href="/app"
+                title="Command Centre"
+                aria-label="Command Centre"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors ${
+                  isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+                }`}
+              >
+                <Home className="h-3 w-3" />
+              </Link>
+              <Link
+                href="/app/transactions"
+                title="Transactions"
+                aria-label="Transactions"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors ${
+                  isDark ? "border-white/15 hover:border-[#14B8A6]" : "border-slate-900/10 bg-[#F8FAFC] hover:border-[#0D9488]"
+                }`}
+              >
+                <FolderKanban className="h-3 w-3" />
+              </Link>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors ${
+                    isDark ? "border-white/15 hover:border-red-400" : "border-slate-900/10 bg-[#F8FAFC] hover:border-red-300"
+                  }`}
+                >
+                  <LogOut className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* BOTTOM-CENTER: Segmented View Switcher (Globe | Map | Routes) + Ask MUSAFIR AI Prompt Bar */}
+        <div className="pointer-events-auto flex flex-col items-center gap-1.5 mx-auto">
+          <div
+            style={{ backdropFilter: "blur(20px)" }}
+            className={`inline-flex items-center gap-1 rounded-full border p-1 ${glassCls}`}
+          >
+            {[
+              { id: "globe" as ViewMode, label: "Globe", icon: Globe2 },
+              { id: "map" as ViewMode, label: "Map", icon: MapIcon },
+              { id: "routes" as ViewMode, label: "Routes", icon: Route },
+            ].map((v) => {
+              const Icon = v.icon;
+              const active = viewMode === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onChangeViewMode(v.id)}
+                  className={`tc-chip inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? isDark
+                        ? "bg-[#0D9488] text-white shadow-sm"
+                        : "bg-[#0F1D33] text-white shadow-sm"
+                      : isDark
+                        ? "text-white/80 hover:bg-white/10"
+                        : "text-[#0F1D33] hover:bg-slate-900/5"
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? "text-[#14B8A6]" : ""}`} />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
               onAskMusafir();
             }}
-            className={`flex h-9 flex-1 min-w-[220px] max-w-md items-center gap-1.5 rounded-full border pl-1.5 pr-1.5 ${
-              isDark ? "border-white/15 bg-white/5" : "border-[#E6E3DC] bg-[#F7F6F2]"
-            }`}
+            style={{ backdropFilter: "blur(20px)" }}
+            className={`flex h-9 w-[min(92vw,390px)] items-center gap-1.5 rounded-full border pl-1.5 pr-1.5 ${glassCls}`}
           >
             <Link
               href="/app/musafir"
@@ -219,128 +298,83 @@ export function BottomHUD({
               {musafirLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
             </button>
           </form>
-
-          {/* Right: Compare Tray */}
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            {compareList.length > 0 && (
-              <>
-                <span className="hidden sm:inline font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[#0D9488]">
-                  Compare
-                </span>
-                <div className="hidden sm:flex items-center gap-1">
-                  {compareList.map((iso) => {
-                    const c = allCountries.find((x) => x.iso3 === iso);
-                    return (
-                      <span
-                        key={iso}
-                        className={`tc-chip inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold ${
-                          isDark ? "border-white/15 bg-white/10" : "border-[#E6E3DC] bg-[#F7F6F2]"
-                        }`}
-                      >
-                        <span>{c?.flag || "🌐"}</span>
-                        <span>{iso}</span>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveCompare(iso)}
-                          aria-label={`Remove ${iso}`}
-                          className="hover:text-[#E11D48]"
-                        >
-                          <X className="h-2.5 w-2.5" />
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenCompareModal}
-                  className="tc-chip tc-btn bg-[#0D9488] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#0B7D73]"
-                >
-                  Compare ({compareList.length}/4)
-                </button>
-              </>
-            )}
-          </div>
         </div>
 
-        {/* Row 2 (Hairline Separated Slim Status Strip): Active Corridor | Filter Pills | Timeline Pill & Slider */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-1.5 text-[11px]">
-          <div className="flex items-center gap-2 min-w-0">
-            {selectedCountry ? (
-              <div className="inline-flex items-center gap-2 min-w-0">
-                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[#0D9488] shrink-0">
-                  Active Corridor
-                </span>
-                <span className="font-semibold whitespace-nowrap">
-                  {origin.flag} {origin.iso3} → {selectedCountry.flag} {selectedCountry.iso3}
-                </span>
-                <span className={`font-mono text-[10px] ${mutedCls} whitespace-nowrap`}>
-                  · {selectedCountry.transit_days}d ({selectedCountry.freight_basis})
-                </span>
-                <svg width="44" height="14" viewBox="0 0 76 28" aria-hidden="true" className="hidden sm:block shrink-0">
-                  <path d="M6 22 Q 38 2, 70 18" stroke="#4F46E5" strokeWidth="2.5" fill="none" strokeDasharray="3 2" />
-                  <circle cx="6" cy="22" r="3" fill="#06B6D4" />
-                  <circle cx="70" cy="18" r="3.5" fill="#0D9488" />
-                </svg>
+        {/* BOTTOM-RIGHT: Compare Chips + Timeline Slider */}
+        <div className="pointer-events-auto flex flex-wrap lg:flex-col items-center lg:items-end justify-center gap-1.5">
+          {compareList.length > 0 && (
+            <div
+              style={{ backdropFilter: "blur(20px)" }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${glassCls}`}
+            >
+              <span className="hidden sm:inline font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[#0D9488]">
+                Compare
+              </span>
+              <div className="hidden sm:flex items-center gap-1">
+                {compareList.map((iso) => {
+                  const c = allCountries.find((x) => x.iso3 === iso);
+                  return (
+                    <span
+                      key={iso}
+                      className={`tc-chip inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold ${
+                        isDark ? "border-white/15 bg-white/10" : "border-slate-900/10 bg-[#F8FAFC]"
+                      }`}
+                    >
+                      <span>{c?.flag || "🌐"}</span>
+                      <span>{iso}</span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveCompare(iso)}
+                        aria-label={`Remove ${iso}`}
+                        className="hover:text-[#E11D48]"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
-            ) : (
-              <span className={`font-mono text-[10px] ${mutedCls}`}>{cachePolicy}</span>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={onOpenCompareModal}
+                className="tc-chip tc-btn bg-[#0D9488] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#0B7D73]"
+              >
+                Compare ({compareList.length}/4)
+              </button>
+            </div>
+          )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1">
-              {(["all", "genuine_gap", "high_score"] as FilterMode[]).map((fm) => (
+          <div
+            style={{ backdropFilter: "blur(20px)" }}
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 ${glassCls}`}
+          >
+            <div className="flex items-center gap-0.5">
+              {(["30d", "12m", "24m"] as TimeframeMode[]).map((tf) => (
                 <button
-                  key={fm}
+                  key={tf}
                   type="button"
-                  onClick={() => onChangeFilter(fm)}
-                  className={`tc-chip tc-btn border px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
-                    filterMode === fm
-                      ? "border-[#0D9488] bg-[#0D9488] text-white"
-                      : isDark
-                        ? "border-white/15 bg-white/5 text-white/80 hover:border-[#14B8A6]"
-                        : "border-[#E6E3DC] bg-[#F7F6F2] text-[#0F1D33] hover:border-[#0D9488]"
+                  onClick={() => onChangeTimeframe(tf)}
+                  className={`tc-chip px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                    timeframe === tf ? "bg-[#0F1D33] text-white" : mutedCls
                   }`}
                 >
-                  {fm === "all" ? "All" : fm === "genuine_gap" ? "Genuine Gap" : "Top 72+"}
+                  {tf}
                 </button>
               ))}
             </div>
-
-            <div
-              className={`flex items-center gap-2 rounded-full border px-2.5 py-0.5 ${
-                isDark ? "border-white/15 bg-white/5" : "border-[#E6E3DC] bg-[#F7F6F2]"
-              }`}
-            >
-              <div className="flex items-center gap-0.5">
-                {(["30d", "12m", "24m"] as TimeframeMode[]).map((tf) => (
-                  <button
-                    key={tf}
-                    type="button"
-                    onClick={() => onChangeTimeframe(tf)}
-                    className={`tc-chip px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                      timeframe === tf ? "bg-[#0F1D33] text-white" : mutedCls
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                ))}
-              </div>
-              <span className="h-3 w-px bg-current/15 hidden sm:block" />
-              <label className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono">
-                <span className={mutedCls}>{MONTHS[month - 1]}</span>
-                <input
-                  type="range"
-                  min={1}
-                  max={12}
-                  value={month}
-                  onChange={(e) => onChangeMonth(Number(e.target.value))}
-                  aria-label="Seasonal month scrub"
-                  className="w-16 xl:w-20 accent-[#0D9488]"
-                />
-              </label>
-            </div>
+            <span className="h-3 w-px bg-current/15 hidden sm:block" />
+            <label className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono">
+              <span className={mutedCls}>{MONTHS[month - 1]}</span>
+              <input
+                type="range"
+                min={1}
+                max={12}
+                value={month}
+                onChange={(e) => onChangeMonth(Number(e.target.value))}
+                aria-label="Seasonal month scrub"
+                className="w-16 xl:w-20 accent-[#0D9488]"
+              />
+            </label>
           </div>
         </div>
       </div>
