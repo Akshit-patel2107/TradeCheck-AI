@@ -1,0 +1,599 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  Download,
+  Globe2,
+  Loader2,
+  Map as MapIcon,
+  Mic,
+  Route,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
+import type {
+  CatalogCountry,
+  CountryDetailPayload,
+  CountrySummaryMarker,
+  FilterMode,
+  GlobeConfig,
+  MapTheme,
+  TimeframeMode,
+  ViewMode,
+} from "./types";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+interface BottomHUDProps {
+  theme: MapTheme;
+  viewMode: ViewMode;
+  onChangeViewMode: (v: ViewMode) => void;
+  timeframe: TimeframeMode;
+  onChangeTimeframe: (t: TimeframeMode) => void;
+  month: number;
+  onChangeMonth: (m: number) => void;
+  compareList: string[];
+  allCountries: CountrySummaryMarker[];
+  onRemoveCompare: (iso3: string) => void;
+  onOpenCompareModal: () => void;
+  origin: CatalogCountry;
+  selectedCountry: CountrySummaryMarker | null;
+  filterMode: FilterMode;
+  onChangeFilter: (f: FilterMode) => void;
+  musafirInput: string;
+  onChangeMusafirInput: (s: string) => void;
+  onAskMusafir: (q?: string) => void;
+  musafirAnswer: { answer: string; cited_sources: string[]; provider?: string } | null;
+  musafirLoading: boolean;
+  onDismissMusafir: () => void;
+  cachePolicy: string;
+}
+
+export function BottomHUD({
+  theme,
+  viewMode,
+  onChangeViewMode,
+  timeframe,
+  onChangeTimeframe,
+  month,
+  onChangeMonth,
+  compareList,
+  allCountries,
+  onRemoveCompare,
+  onOpenCompareModal,
+  origin,
+  selectedCountry,
+  filterMode,
+  onChangeFilter,
+  musafirInput,
+  onChangeMusafirInput,
+  onAskMusafir,
+  musafirAnswer,
+  musafirLoading,
+  onDismissMusafir,
+  cachePolicy,
+}: BottomHUDProps) {
+  const isDark = theme === "dark";
+  const glassCls = isDark
+    ? "bg-[#0B1526]/84 border-white/14 text-white shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
+    : "bg-white/88 border-white/85 text-[var(--tc-ink)] shadow-[0_14px_34px_-10px_rgba(10,26,58,0.16)]";
+  const mutedCls = isDark ? "text-white/60" : "text-[var(--tc-ink-muted)]";
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-3 pb-3">
+      {/* Grounded MUSAFIR Inline Reply Bubble */}
+      {musafirAnswer && (
+        <div className="pointer-events-auto mx-auto w-full max-w-2xl">
+          <div className={`rounded-[18px] border px-4 py-3 text-xs backdrop-blur-xl ${glassCls}`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#14B8A6]" />
+                <div>
+                  <p className="leading-relaxed">{musafirAnswer.answer}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {musafirAnswer.cited_sources?.map((s) => (
+                      <span key={s} className="tc-chip bg-[#14B8A6]/15 px-2 py-0.5 font-mono text-[9px] font-semibold text-[#14B8A6]">
+                        {s}
+                      </span>
+                    ))}
+                    <Link
+                      href={`/app/musafir`}
+                      className="text-[10px] font-semibold text-[#39A9C9] hover:underline ml-1"
+                    >
+                      Continue in MUSAFIR Studio →
+                    </Link>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onDismissMusafir}
+                aria-label="Close MUSAFIR reply"
+                className="rounded-full p-1 hover:bg-current/10"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Bottom Row */}
+      <div className="flex flex-wrap items-end justify-between gap-2.5">
+        {/* Left: Compare Tray (desktop pills, mobile chip count) + MUSAFIR Command Bar */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2 min-w-0">
+          {compareList.length > 0 && (
+            <div className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-xl ${glassCls}`}>
+              <span className="hidden sm:inline text-[10px] font-semibold uppercase tracking-wider text-[#14B8A6]">
+                Compare
+              </span>
+              <div className="hidden sm:flex items-center gap-1">
+                {compareList.map((iso) => {
+                  const c = allCountries.find((x) => x.iso3 === iso);
+                  return (
+                    <span key={iso} className="tc-chip inline-flex items-center gap-1 bg-current/8 px-2 py-0.5 text-[10px] font-semibold">
+                      <span>{c?.flag || "🌐"}</span>
+                      <span>{iso}</span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveCompare(iso)}
+                        aria-label={`Remove ${iso}`}
+                        className="hover:text-[#C84F55]"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={onOpenCompareModal}
+                className="tc-chip bg-[#14B8A6] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#11736D]"
+              >
+                Compare ({compareList.length}/4)
+              </button>
+            </div>
+          )}
+
+          {/* MUSAFIR Command Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onAskMusafir();
+            }}
+            className={`flex h-10 items-center gap-1.5 rounded-full border pl-2 pr-1.5 backdrop-blur-xl ${glassCls}`}
+          >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1769AA] text-white">
+              <Mic className="h-3.5 w-3.5" />
+            </span>
+            <input
+              value={musafirInput}
+              onChange={(e) => onChangeMusafirInput(e.target.value)}
+              placeholder="Ask MUSAFIR about tariffs, buyers, margin..."
+              aria-label="MUSAFIR Global Opportunity Command Bar"
+              className="w-44 sm:w-64 bg-transparent text-xs focus:outline-none placeholder:text-current/50"
+            />
+            <button
+              type="submit"
+              disabled={musafirLoading || !musafirInput.trim()}
+              aria-label="Submit MUSAFIR command"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#14B8A6] text-white disabled:opacity-40"
+            >
+              {musafirLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+            </button>
+          </form>
+        </div>
+
+        {/* Center: View Pill Switcher (Globe | Map | Routes) + Timeline & Seasonal Scrubber */}
+        <div className="pointer-events-auto mx-auto flex flex-wrap items-center justify-center gap-2">
+          <div className={`flex items-center gap-1 rounded-full border p-1 backdrop-blur-xl ${glassCls}`}>
+            {[
+              { id: "globe" as ViewMode, label: "Globe", icon: Globe2 },
+              { id: "map" as ViewMode, label: "Map", icon: MapIcon },
+              { id: "routes" as ViewMode, label: "Routes", icon: Route },
+            ].map((v) => {
+              const Icon = v.icon;
+              const active = viewMode === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onChangeViewMode(v.id)}
+                  className={`tc-chip inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                    active ? "bg-[var(--tc-navy)] text-white shadow-sm" : "hover:bg-current/8"
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? "text-[#14B8A6]" : ""}`} />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={`flex items-center gap-2 rounded-full border px-3 py-1 backdrop-blur-xl ${glassCls}`}>
+            <div className="flex items-center gap-1">
+              {(["30d", "12m", "24m"] as TimeframeMode[]).map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  onClick={() => onChangeTimeframe(tf)}
+                  className={`tc-chip px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                    timeframe === tf ? "bg-[#14B8A6] text-white" : mutedCls
+                  }`}
+                >
+                  {tf}
+                </button>
+              ))}
+            </div>
+            <span className="h-3.5 w-px bg-current/15 hidden sm:block" />
+            <label className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono">
+              <span className={mutedCls}>{MONTHS[month - 1]}</span>
+              <input
+                type="range"
+                min={1}
+                max={12}
+                value={month}
+                onChange={(e) => onChangeMonth(Number(e.target.value))}
+                aria-label="Seasonal month scrub"
+                className="w-20 accent-[#14B8A6]"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Right: Country Filter Pills + Mini-Map Route Card + Source Footer */}
+        <div className="pointer-events-auto hidden xl:flex flex-col items-end gap-1.5">
+          {selectedCountry && (
+            <div className={`flex items-center gap-3 rounded-[16px] border px-3.5 py-2 backdrop-blur-xl ${glassCls}`}>
+              <div>
+                <p className={`text-[9px] font-mono uppercase ${mutedCls}`}>Active Corridor</p>
+                <p className="text-[11px] font-semibold">
+                  {origin.flag} {origin.iso3} → {selectedCountry.flag} {selectedCountry.iso3}
+                </p>
+                <p className={`font-mono text-[10px] ${mutedCls}`}>
+                  {selectedCountry.transit_days}d sea ({selectedCountry.freight_basis})
+                </p>
+              </div>
+              <svg width="76" height="32" viewBox="0 0 76 32" aria-hidden="true">
+                <path d="M8 24 Q 38 4, 68 20" stroke="#14B8A6" strokeWidth="2" fill="none" strokeDasharray="3 2" />
+                <circle cx="8" cy="24" r="3" fill="#39A9C9" />
+                <circle cx="68" cy="20" r="3.5" fill="#14B8A6" />
+              </svg>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            {(["all", "genuine_gap", "high_score"] as FilterMode[]).map((fm) => (
+              <button
+                key={fm}
+                type="button"
+                onClick={() => onChangeFilter(fm)}
+                className={`tc-chip border px-2.5 py-1 text-[10px] font-semibold backdrop-blur-xl ${
+                  filterMode === fm ? "border-[#14B8A6] bg-[#14B8A6] text-white" : glassCls
+                }`}
+              >
+                {fm === "all" ? "All" : fm === "genuine_gap" ? "Genuine Gap" : "Top 72+"}
+              </button>
+            ))}
+            <span className={`font-mono text-[9px] ${mutedCls}`}>{cachePolicy}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ConfigurationModal({
+  open,
+  onClose,
+  theme,
+  config,
+  onChangeConfig,
+}: {
+  open: boolean;
+  onClose: () => void;
+  theme: MapTheme;
+  config: GlobeConfig;
+  onChangeConfig: (next: GlobeConfig) => void;
+}) {
+  if (!open) return null;
+  const isDark = theme === "dark";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-md rounded-[24px] border p-6 space-y-4 ${
+          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-current/10 pb-3">
+          <h3 className="text-sm font-semibold flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-[#14B8A6]" />
+            Globe &amp; Shader Configuration
+          </h3>
+          <button type="button" onClick={onClose} className="rounded-full p-1 hover:bg-current/10">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-2.5 text-xs">
+          {[
+            { key: "showBorders" as const, label: "Natural Earth Country Borders" },
+            { key: "showClouds" as const, label: "Rotating NASA Cloud Layer" },
+            { key: "showNightLights" as const, label: "NASA Black Marble Night Lights" },
+            { key: "showAnalysisGrid" as const, label: "Translucent Geodesic Analysis Grid" },
+            { key: "autoRotate" as const, label: "Gentle Idle Auto-Orbit" },
+          ].map((row) => (
+            <label key={row.key} className="flex items-center justify-between rounded-xl border border-current/10 px-3.5 py-2.5 cursor-pointer">
+              <span>{row.label}</span>
+              <input
+                type="checkbox"
+                checked={config[row.key]}
+                onChange={(e) => onChangeConfig({ ...config, [row.key]: e.target.checked })}
+              />
+            </label>
+          ))}
+
+          <div className="flex items-center justify-between rounded-xl border border-current/10 px-3.5 py-2.5">
+            <span>Solar Lighting Mode</span>
+            <select
+              value={config.solarMode}
+              onChange={(e) => onChangeConfig({ ...config, solarMode: e.target.value as "utc" | "daylight" })}
+              className="rounded-lg border border-current/20 bg-transparent px-2 py-1 text-xs"
+            >
+              <option value="utc" className="text-slate-900">Real UTC Day/Night Terminator</option>
+              <option value="daylight" className="text-slate-900">Camera Sunlit Focus</option>
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-current/10 px-3.5 py-2.5">
+            <span>Earth Resolution Tier</span>
+            <select
+              value={config.textureTier}
+              onChange={(e) => onChangeConfig({ ...config, textureTier: e.target.value as any })}
+              className="rounded-lg border border-current/20 bg-transparent px-2 py-1 text-xs"
+            >
+              <option value="auto" className="text-slate-900">Auto GPU Detection (2K–8K)</option>
+              <option value="8k" className="text-slate-900">8K Desktop NASA</option>
+              <option value="4k" className="text-slate-900">4K Balanced</option>
+              <option value="2k" className="text-slate-900">2K Lightweight</option>
+            </select>
+          </div>
+        </div>
+        <p className="text-[10px] opacity-65">
+          Future Upgrade Path: CesiumJS 3D terrain elevation tiles can replace Three.js Earth geometry without altering intelligence APIs.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function WhyScoreModal({
+  open,
+  onClose,
+  theme,
+  detail,
+}: {
+  open: boolean;
+  onClose: () => void;
+  theme: MapTheme;
+  detail: CountryDetailPayload | null;
+}) {
+  if (!open || !detail) return null;
+  const isDark = theme === "dark";
+  const why = detail.score_bundle.why_this_score;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-[24px] border p-6 space-y-4 text-xs ${
+          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-current/10 pb-3">
+          <div>
+            <h3 className="text-base font-semibold">Why Score {detail.score_bundle.score ?? "N/A"}/100 — {detail.flag} {detail.name}</h3>
+            <p className="text-[11px] opacity-70 font-mono">Confidence: {why.confidence}% · Backend Deterministic Formula</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-full p-1 hover:bg-current/10">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          {why.factors.map((f) => (
+            <div key={f.key} className="rounded-xl border border-current/12 p-3">
+              <div className="flex justify-between font-semibold">
+                <span>{f.label} ({f.weight_pct}% weight)</span>
+                <span className="font-mono text-[#14B8A6] tabular-nums">
+                  {f.raw_score}/100 (+{f.weighted_contribution})
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-current/10 overflow-hidden">
+                <div className="h-full bg-[#14B8A6] rounded-full" style={{ width: `${f.raw_score}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {why.opportunities?.length > 0 && (
+          <div>
+            <p className="font-semibold text-[#14B8A6] mb-1">Opportunities</p>
+            <ul className="space-y-1 opacity-85">{why.opportunities.map((o, i) => <li key={i}>• {o}</li>)}</ul>
+          </div>
+        )}
+        {why.risks?.length > 0 && (
+          <div>
+            <p className="font-semibold text-[#D69B36] mb-1">Risks &amp; Guardrails</p>
+            <ul className="space-y-1 opacity-85">{why.risks.map((r, i) => <li key={i}>• {r}</li>)}</ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function CompareCountriesModal({
+  open,
+  onClose,
+  theme,
+  items,
+  loading,
+}: {
+  open: boolean;
+  onClose: () => void;
+  theme: MapTheme;
+  items: any[];
+  loading: boolean;
+}) {
+  if (!open) return null;
+  const isDark = theme === "dark";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-4xl max-h-[85dvh] overflow-y-auto rounded-[24px] border p-6 space-y-4 text-xs ${
+          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-current/10 pb-3">
+          <h3 className="text-base font-semibold">Side-by-Side Country Comparison (Up to 4 Markets)</h3>
+          <button type="button" onClick={onClose} className="rounded-full p-1 hover:bg-current/10">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="py-12 text-center">Loading comparison matrix...</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-current/15 font-semibold opacity-75">
+                <tr>
+                  <th className="py-2.5 pr-4">Metric</th>
+                  {items.map((it) => (
+                    <th key={it.iso3} className="py-2.5 px-3">
+                      {it.flag} {it.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-current/10 font-mono tabular-nums">
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-medium">Opportunity Score</td>
+                  {items.map((it) => <td key={it.iso3} className="py-2.5 px-3 text-[#14B8A6] font-bold">{it.score ?? "N/A"}/100</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-medium">Est. Margin</td>
+                  {items.map((it) => <td key={it.iso3} className="py-2.5 px-3">{it.estimated_margin_pct ?? "—"}%</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-medium">Sea Transit (Est.)</td>
+                  {items.map((it) => <td key={it.iso3} className="py-2.5 px-3">{it.transit_days ?? "—"} days</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-medium">Effective Duty</td>
+                  {items.map((it) => <td key={it.iso3} className="py-2.5 px-3">{it.effective_duty_pct ?? "—"}%</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-medium">News Risk Level</td>
+                  {items.map((it) => <td key={it.iso3} className="py-2.5 px-3">{it.risk_level || "—"}</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-sans font-medium">Data Confidence</td>
+                  {items.map((it) => <td key={it.iso3} className="py-2.5 px-3">{it.confidence}%</td>)}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function DecisionReportModal({
+  open,
+  onClose,
+  theme,
+  reportData,
+  loading,
+  onDownloadPdf,
+}: {
+  open: boolean;
+  onClose: () => void;
+  theme: MapTheme;
+  reportData: { report: any; country: string; product: string } | null;
+  loading: boolean;
+  onDownloadPdf: () => void;
+}) {
+  if (!open) return null;
+  const isDark = theme === "dark";
+  const r = reportData?.report;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-2xl max-h-[85dvh] overflow-y-auto rounded-[24px] border p-6 space-y-4 text-xs ${
+          isDark ? "bg-[#0B1526] border-white/15 text-white" : "bg-white border-[var(--tc-border)] text-[var(--tc-ink)]"
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-current/10 pb-3">
+          <div>
+            <h3 className="text-base font-semibold">AI Trade Decision Report</h3>
+            {reportData && <p className="text-[11px] opacity-70">{reportData.product} → {reportData.country} · {r?.provider}</p>}
+          </div>
+          <div className="flex items-center gap-2">
+            {r && (
+              <button
+                type="button"
+                onClick={onDownloadPdf}
+                className="tc-btn inline-flex items-center gap-1.5 bg-[#14B8A6] px-3 py-1.5 text-[11px] font-semibold text-white"
+              >
+                <Download className="h-3.5 w-3.5" /> Download PDF
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="rounded-full p-1 hover:bg-current/10">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {loading || !r ? (
+          <div className="flex items-center justify-center gap-2 py-12">
+            <Loader2 className="h-5 w-5 animate-spin text-[#14B8A6]" />
+            <span>Synthesizing grounded Gemini Pro Trade Decision Report...</span>
+          </div>
+        ) : (
+          <div className="space-y-3 leading-relaxed">
+            <div className="rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/35 p-3 font-semibold text-[#14B8A6]">
+              Verdict: {r.recommendation}
+            </div>
+            <p>{r.executive_summary}</p>
+            <div>
+              <p className="font-semibold mb-1">Regulatory &amp; Tariff Summary</p>
+              <p className="opacity-85">{r.regulatory_checklist_summary}</p>
+            </div>
+            <div>
+              <p className="font-semibold mb-1">Logistics &amp; Margin</p>
+              <p className="opacity-85">{r.logistics_and_margin_summary}</p>
+            </div>
+            <div>
+              <p className="font-semibold mb-1">Competitive Position</p>
+              <p className="opacity-85">{r.competitive_strategy}</p>
+            </div>
+            <div className="rounded-xl border border-current/15 p-3 text-[10px] opacity-80 space-y-1">
+              <p className="font-semibold">Cited Sources &amp; Limitations</p>
+              {r.cited_sources?.map((s: string, idx: number) => <p key={idx}>• {s}</p>)}
+              <p className="pt-1 italic">{r.limitations_and_disclaimers}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

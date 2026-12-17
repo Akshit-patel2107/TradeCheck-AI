@@ -52,3 +52,9 @@ TradeCheck AI is architected as a modular, multi-tenant, India-first internation
 4. **Phase 4 — AI Copilot**: Org-isolated transaction RAG over document pages, fields, findings, and rules; Gemini/OpenAI/deterministic adapters.
 5. **Phase 5 — Reporting, Analytics & Admin**: ReportLab multi-section PDF verification report, CSV/PDF analytics exports, team comments/notifications, Admin system control, Synthetic India→Germany Demo seeder.
 6. **Phase 6 — Cinematic Marketing Experience & Verification**: Full scroll-storytelling landing page, interactive product showcase, full backend pytest suite + security tests + frontend typecheck/build + live end-to-end verification.
+
+## 5. Global Opportunity Map & Future CesiumJS Upgrade Path
+
+- **Primary Engine (`PhotorealGlobe.tsx`)**: Renders NASA Blue Marble Next Generation (`8K` desktop / `4K` tablet / `2K` mobile WebP progressive loading), NASA Black Marble VIIRS night lights, Ocean Specular Mask, ETOPO/SRTM topography bump relief, rotating Cloud Layer, custom Rayleigh/Fresnel atmospheric rim shader, real UTC solar terminator, and Natural Earth country borders (`countries-110m.json`).
+- **WebGL-Free 2D Fallback (`SatelliteFallbackMap.tsx`)**: Automatically mounts Leaflet in `CRS.EPSG4326` over the bundled NASA Blue Marble raster and Natural Earth GeoJSON boundaries whenever WebGL is unavailable or when switching the bottom-center mode pill to `Map`.
+- **Future Upgrade Path (CesiumJS)**: Should sub-kilometer 3D mountain/port bathymetry terrain (`Cesium World Terrain` / 3D Tiles) become required in a future enterprise release, swap only `PhotorealGlobe.tsx` behind the same `PhotorealGlobeProps` interface while retaining `SatelliteFallbackMap.tsx`, all Light/Dark Glass HUD panels, and `/api/v1/opportunity-map/*` RAG endpoints untouched.

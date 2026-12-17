@@ -213,6 +213,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (pathname === "/app/opportunity-map") {
+    return <>{children}</>;
+  }
+
   if (pathname === "/app/musafir") {
     return (
       <div className="min-h-[100dvh] w-full bg-[var(--tc-bg-outer)] p-0 sm:p-3 lg:p-4">

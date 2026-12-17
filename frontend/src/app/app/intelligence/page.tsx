@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Globe2, PackageSearch, Sparkles } from "lucide-react";
@@ -158,6 +159,12 @@ export default function TradeIntelligencePage() {
           title="Trade & HS Intel"
           description="Source-backed destination readiness, non-binding HS classification research, and trade opportunities."
           onOpenMobileInfo={() => setMobileInfoOpen(true)}
+          primaryAction={
+            <Link href="/app/opportunity-map" className={primaryBtnCls}>
+              <Globe2 className="w-3.5 h-3.5 text-[var(--tc-teal-bright)]" />
+              3D Global Opportunity Map
+            </Link>
+          }
         />
 
         {error && <BannerAlert tone="error">{error}</BannerAlert>}

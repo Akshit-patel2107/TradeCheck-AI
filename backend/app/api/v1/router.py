@@ -14,6 +14,7 @@ from app.api.v1 import (
     logistics,
     musafir,
     operations,
+    opportunity_map,
     organisations,
     reports,
     trade_intel,
@@ -40,3 +41,4 @@ api_router.include_router(logistics.router)
 api_router.include_router(finance.router)
 api_router.include_router(operations.router)
 api_router.include_router(musafir.router)
+api_router.include_router(opportunity_map.router)
