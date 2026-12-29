@@ -41,24 +41,24 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
-        sync: false
+        value: https://tradecheck-ai.vercel.app
       - key: CORS_ORIGIN_REGEX
         value: https://.*\.vercel\.app
       - key: FRONTEND_APP_URL
-        sync: false
+        value: https://tradecheck-ai.vercel.app
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENAI_API_KEY
-        sync: false
+        value: ""
       - key: SUPABASE_URL
-        sync: false
+        value: https://pwrexvuhtckwdsdkpafi.supabase.co
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: SUPABASE_STORAGE_BUCKET
         value: trade-documents
       - key: STORK_SITE_KEY
-        sync: false
+        value: ""
       - key: WTO_API_KEY
-        sync: false
+        value: ""
       - key: COMTRADE_API_KEY
-        sync: false
+        value: ""
