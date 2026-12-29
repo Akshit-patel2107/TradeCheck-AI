@@ -47,7 +47,10 @@ def _resolve_user_from_token(db: Session, raw_token: str) -> User:
             detail="User account not found or inactive.",
         )
     if engine.dialect.name == "postgresql":
-        db.execute(text("SET LOCAL app.current_user_id = :uid"), {"uid": user.id})
+        db.execute(
+            text("SELECT set_config('app.current_user_id', :uid, true)"),
+            {"uid": str(user.id)},
+        )
     return user
 
 
