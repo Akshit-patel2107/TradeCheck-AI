@@ -104,6 +104,8 @@ def _supabase_headers() -> dict[str, str]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Supabase storage backend selected, but SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not configured.",
         )
+    if key.startswith("sb_secret_"):
+        return {"apikey": key}
     return {
         "Authorization": f"Bearer {key}",
         "apikey": key,
