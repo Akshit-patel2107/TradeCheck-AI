@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 from collections import defaultdict
@@ -15,6 +16,12 @@ from app.services.voice_service import warmup_voice_runtime
 
 settings = get_settings()
 
+logging.basicConfig(
+    level=logging.INFO if settings.APP_ENV.lower() == "production" else logging.DEBUG,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("tradecheck.api")
+
 # In-memory sliding-window rate limiter with bounded IP pruning
 _rate_buckets: dict[str, list[float]] = defaultdict(list)
 
@@ -29,8 +36,13 @@ async def lifespan(app: FastAPI):
         seed_initial_metadata(db)
     finally:
         db.close()
-    if settings.APP_ENV.lower() != "test":
+    should_warm_voice = settings.APP_ENV.lower() != "test" and (
+        settings.APP_ENV.lower() != "production" or settings.ENABLE_LOCAL_VOICE_WARMUP
+    )
+    if should_warm_voice:
         threading.Thread(target=warmup_voice_runtime, daemon=True, name="musafir-warmup").start()
+    else:
+        logger.info("Skipping local Whisper/Kokoro warmup in %s mode (cloud/Gemini Live active).", settings.APP_ENV)
     yield
 
 
@@ -72,6 +84,7 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Organisation-Id"],

@@ -1091,39 +1091,104 @@ async def ask_musafir_from_map(
 
 
 @router.get("/scenarios")
-def list_scenarios(ctx: OrgContext = Depends(get_org_context)):
+def list_scenarios(ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
+    rows = (
+        db.query(MarketResearchQuery)
+        .filter(
+            MarketResearchQuery.organisation_id == ctx.organisation.id,
+            MarketResearchQuery.query_source == "saved_scenario",
+        )
+        .order_by(MarketResearchQuery.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    if rows:
+        return {"scenarios": [r.payload_snapshot for r in rows]}
     return {"scenarios": _read_org_store(SCENARIO_STORE, ctx.organisation.id)}
 
 
 @router.post("/scenarios", status_code=status.HTTP_201_CREATED)
-def save_scenario(payload: ScenarioCreateRequest, ctx: OrgContext = Depends(get_org_context)):
-    items = _read_org_store(SCENARIO_STORE, ctx.organisation.id)
+def save_scenario(payload: ScenarioCreateRequest, ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
     entry = {
         "id": f"scn-{int(datetime.now(timezone.utc).timestamp())}",
         "created_at": datetime.now(timezone.utc).isoformat(),
         **payload.model_dump(),
     }
-    items.insert(0, entry)
-    _write_org_store(SCENARIO_STORE, ctx.organisation.id, items)
+    row = MarketResearchQuery(
+        organisation_id=ctx.organisation.id,
+        user_id=ctx.user.id,
+        direction="export",
+        origin_iso3=payload.origin.upper()[:8],
+        destination_iso3=None,
+        product_query=payload.product[:200],
+        query_source="saved_scenario",
+        payload_snapshot=entry,
+    )
+    db.add(row)
+    db.commit()
     return entry
 
 
 @router.get("/alerts")
-def list_alerts(ctx: OrgContext = Depends(get_org_context)):
+def list_alerts(ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
+    rows = (
+        db.query(MarketResearchQuery)
+        .filter(
+            MarketResearchQuery.organisation_id == ctx.organisation.id,
+            MarketResearchQuery.query_source == "market_alert",
+        )
+        .order_by(MarketResearchQuery.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    if rows:
+        return {"alerts": [r.payload_snapshot for r in rows]}
     return {"alerts": _read_org_store(ALERTS_STORE, ctx.organisation.id)}
 
 
 @router.post("/alerts")
-def toggle_market_alert(payload: AlertToggleRequest, ctx: OrgContext = Depends(get_org_context)):
-    items = _read_org_store(ALERTS_STORE, ctx.organisation.id)
-    filtered = [a for a in items if not (a.get("country_iso3") == payload.country_iso3 and a.get("product") == payload.product)]
+def toggle_market_alert(payload: AlertToggleRequest, ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
+    existing = (
+        db.query(MarketResearchQuery)
+        .filter(
+            MarketResearchQuery.organisation_id == ctx.organisation.id,
+            MarketResearchQuery.query_source == "market_alert",
+            MarketResearchQuery.destination_iso3 == payload.country_iso3.upper()[:8],
+            MarketResearchQuery.product_query == payload.product[:200],
+        )
+        .all()
+    )
+    for row in existing:
+        db.delete(row)
     if payload.active:
-        filtered.insert(0, {
+        snap = {
             "product": payload.product,
             "country_iso3": payload.country_iso3,
             "country_name": payload.country_name,
             "active": True,
             "updated_at": datetime.now(timezone.utc).isoformat(),
-        })
-    _write_org_store(ALERTS_STORE, ctx.organisation.id, filtered)
-    return {"alerts": filtered}
+        }
+        db.add(
+            MarketResearchQuery(
+                organisation_id=ctx.organisation.id,
+                user_id=ctx.user.id,
+                direction="export",
+                origin_iso3="IND",
+                destination_iso3=payload.country_iso3.upper()[:8],
+                product_query=payload.product[:200],
+                query_source="market_alert",
+                payload_snapshot=snap,
+            )
+        )
+    db.commit()
+    rows = (
+        db.query(MarketResearchQuery)
+        .filter(
+            MarketResearchQuery.organisation_id == ctx.organisation.id,
+            MarketResearchQuery.query_source == "market_alert",
+        )
+        .order_by(MarketResearchQuery.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    return {"alerts": [r.payload_snapshot for r in rows]}

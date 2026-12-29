@@ -12,6 +12,14 @@ services:
         value: production
       - key: DEBUG
         value: "false"
+      - key: ALLOW_DEV_TOKEN_PREVIEW
+        value: "false"
+      - key: ALLOW_FIRST_USER_SUPERADMIN
+        value: "false"
+      - key: REQUIRE_EMAIL_VERIFIED_LOGIN
+        value: "false"
+      - key: ENABLE_LOCAL_VOICE_WARMUP
+        value: "false"
       - key: STORAGE_BACKEND
         value: supabase
       - key: AI_DEFAULT_PROVIDER
@@ -20,10 +28,12 @@ services:
         value: gemini-3.5-flash-lite
       - key: GEMINI_LIVE_MODEL
         value: gemini-2.5-flash-native-audio-latest
+      - key: GEMINI_LIVE_VOICE
+        value: Orus
       - key: AVATAR_PROVIDER
         value: stork_live
       - key: STORK_DEFAULT_AVATAR
-        value: a
+        value: b
       - key: SECRET_KEY
         generateValue: true
       - key: SIGNING_SECRET
@@ -32,9 +42,13 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      - key: CORS_ORIGIN_REGEX
+        value: https://.*\.vercel\.app
       - key: FRONTEND_APP_URL
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
         sync: false
       - key: SUPABASE_URL
         sync: false
@@ -43,4 +57,8 @@ services:
       - key: SUPABASE_STORAGE_BUCKET
         value: trade-documents
       - key: STORK_SITE_KEY
+        sync: false
+      - key: WTO_API_KEY
+        sync: false
+      - key: COMTRADE_API_KEY
         sync: false

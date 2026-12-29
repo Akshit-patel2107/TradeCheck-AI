@@ -1,78 +1,153 @@
-# TradeCheck AI — Production Deployment Guide
+# TradeCheck AI — Step-by-Step Public Deployment Guide (Vercel + Render + Supabase)
 
-Recommended production topology:
-- **Frontend:** Vercel (`frontend/` Next.js App Router)
-- **Backend API & Document Engine:** Render (`backend/` FastAPI via `render.yaml`, or Railway / Cloud Run)
-- **Database & Private Object Storage:** Supabase PostgreSQL + Supabase Storage (`STORAGE_BACKEND=supabase`) or AWS S3 (`STORAGE_BACKEND=s3`)
+This beginner-friendly guide takes your existing repository (`Akshit-patel2107/TradeCheck-AI`) from local development to a live, HTTPS public URL using **Vercel** (Next.js frontend) and **Render** (FastAPI Python backend), backed by **Supabase** (PostgreSQL + private file storage).
+
+Why two hosts?
+- **Vercel** runs the Next.js UI, 3D Globe (`Three.js`), charts, and `/api/gemini/enrich`.
+- **Render** ([`render.yaml`](./render.yaml)) runs FastAPI, persistent WebSocket audio streaming (`/api/v1/musafir/ws`), Alembic migrations, PDF generation (ReportLab), OCR (`pypdf` / `pdfplumber`), and multi-source trade API adapters — because Vercel serverless functions have short execution limits and ephemeral disks.
 
 ---
 
-## 1. Database & Private Object Storage (Supabase)
+## Step 1 — Push Your Code to GitHub
 
-1. Create a Supabase project and copy the **Transaction / Session Pooler or Direct Postgres connection string** (ensure SSL is enabled: `?sslmode=require`).
-2. Format `DATABASE_URL` for SQLAlchemy:
+Your code is tracked on `main` (`https://github.com/Akshit-patel2107/TradeCheck-AI.git`). Whenever you make local changes:
+```bash
+git add -A
+git commit -m "chore: prepare production deployment"
+git push origin main
+```
+Ensure `.env`, `backend/.env`, `frontend/.env.local`, and `*.db` files are NEVER committed (already ignored by [`.gitignore`](./.gitignore)).
+
+---
+
+## Step 2 — Create Supabase Database & Private File Storage
+
+1. Go to [supabase.com](https://supabase.com) and click **New Project**.
+2. Once ready, open **Project Settings → Database → Connection string** (URI tab). Copy the PostgreSQL connection string and replace `postgresql://` with `postgresql+psycopg://` (keep `?sslmode=require` at the end):
    ```text
-   postgresql+psycopg://postgres:<PASSWORD>@<HOST>:5432/postgres?sslmode=require
+   postgresql+psycopg://postgres:YOUR_DB_PASSWORD@db.YOUR_PROJECT_REF.supabase.co:5432/postgres?sslmode=require
    ```
-3. In Supabase Storage, create a **private bucket** named `trade-documents` (public access OFF).
-4. Record `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the backend service. Never expose `SUPABASE_SERVICE_ROLE_KEY` to Vercel or `NEXT_PUBLIC_*` variables.
+3. Open **Storage → New bucket** in Supabase:
+   - Bucket name: `trade-documents`
+   - **Public bucket**: Keep **OFF** (private so uploaded invoices, Bills of Lading, and LCs are never publicly accessible).
+4. Open **Project Settings → API** and note down:
+   - `Project URL` (`SUPABASE_URL`)
+   - `service_role` secret key (`SUPABASE_SERVICE_ROLE_KEY` — **never** put this in Vercel client variables).
 
 ---
 
-## 2. Backend Deployment (Render / `render.yaml`)
+## Step 3 — Obtain Gemini API Key (Musafir + Trade Enrichment)
 
-The repository root includes [`render.yaml`](./render.yaml), configured with:
-- Build: `pip install -r requirements.txt`
-- Pre-deploy migration: `alembic upgrade head`
-- Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- Healthcheck: `/health`
+1. Visit [Google AI Studio (`aistudio.google.com/apikey`)](https://aistudio.google.com/apikey) and click **Create API key**.
+2. Keep this key strictly private (`GEMINI_API_KEY` on Render, and optionally on Vercel as a server-only variable without `NEXT_PUBLIC_`).
 
-Set these **server-only** environment variables in Render:
+---
 
-| Variable | Value / Source |
+## Step 4 — Configure Stork Live Avatar (Public Domain Key)
+
+- On `localhost`, `stork-live` works automatically without a site key using Musafir's permanent identity (`b`).
+- On any public Vercel / custom domain:
+  1. Log in to [Stork Live Dashboard (`stork.ai/dashboard/live`)](https://www.stork.ai/dashboard/live).
+  2. Add your production domain (e.g., `your-app.vercel.app` and your custom domain).
+  3. Copy the generated `Site Key` for `STORK_SITE_KEY` (Render) and `NEXT_PUBLIC_STORK_SITE_KEY` (Vercel).
+
+---
+
+## Step 5 — Deploy the Backend Service on Render
+
+1. Go to [render.com](https://dashboard.render.com) → **New + → Blueprint** (or **Web Service** connected to your GitHub repo).
+2. If choosing **Web Service** manually instead of [`render.yaml`](./render.yaml):
+   - **Root Directory**: `backend`
+   - **Runtime**: `Python 3`
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Pre-Deploy Command**: `alembic upgrade head`
+   - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - **Health Check Path**: `/health`
+3. Add these **Environment Variables** in Render (private server-side only):
+
+| Variable | Required? | Value / Notes |
+|---|---|---|
+| `APP_ENV` | Yes | `production` |
+| `DEBUG` | Yes | `false` |
+| `ALLOW_DEV_TOKEN_PREVIEW` | Yes | `false` |
+| `ENABLE_LOCAL_VOICE_WARMUP` | Yes | `false` (keeps RAM low on 512 MB plans) |
+| `SECRET_KEY` | Yes | Random 64-char secret (or auto-generated by `render.yaml`) |
+| `SIGNING_SECRET` | Yes | Separate random 64-char secret |
+| `DATABASE_URL` | Yes | Your Supabase `postgresql+psycopg://...?sslmode=require` URI |
+| `STORAGE_BACKEND` | Yes | `supabase` |
+| `SUPABASE_URL` | Yes | Your Supabase Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Your Supabase `service_role` key |
+| `SUPABASE_STORAGE_BUCKET` | Yes | `trade-documents` |
+| `AI_DEFAULT_PROVIDER` | Yes | `gemini` |
+| `GEMINI_API_KEY` | Yes | Google AI Studio key |
+| `GEMINI_MODEL` | Yes | `gemini-3.5-flash-lite` |
+| `GEMINI_LIVE_MODEL` | Yes | `gemini-2.5-flash-native-audio-latest` |
+| `GEMINI_LIVE_VOICE` | Yes | `Orus` |
+| `AVATAR_PROVIDER` | Yes | `stork_live` |
+| `STORK_DEFAULT_AVATAR` | Yes | `b` |
+| `STORK_SITE_KEY` | For public domain | Domain-bound key from `stork.ai/dashboard/live` |
+| `CORS_ORIGINS` | After Step 6 | `https://your-app.vercel.app` (no trailing slash) |
+| `CORS_ORIGIN_REGEX` | Recommended | `https://.*\.vercel\.app` (allows preview deploys) |
+| `FRONTEND_APP_URL` | After Step 6 | `https://your-app.vercel.app` |
+| `WTO_API_KEY` | Optional | Key from `apiportal.wto.org` for live WTO timeseries API |
+| `COMTRADE_API_KEY` | Optional | Key from `comtradedeveloper.un.org` for higher quotas |
+
+4. Deploy the service and copy its HTTPS URL (e.g., `https://tradecheck-ai-backend.onrender.com`).
+
+---
+
+## Step 6 — Import & Deploy the Frontend on Vercel
+
+1. Go to [vercel.com/new](https://vercel.com/new) and import `Akshit-patel2107/TradeCheck-AI`.
+2. Configure **Project Settings → Build & Development Settings**:
+   - **Root Directory**: `frontend` *(Critical! Do not leave blank)*
+   - **Framework Preset**: `Next.js`
+   - **Install Command**: `npm install`
+   - **Build Command**: `npm run build`
+   - **Output Directory**: Leave default (`.next` auto-detected)
+3. Under **Environment Variables** in Vercel, add:
+
+| Variable | Visibility | Value |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Public | `https://<your-render-service>.onrender.com/api/v1` |
+| `NEXT_PUBLIC_APP_URL` | Public | `https://<your-vercel-app>.vercel.app` |
+| `NEXT_PUBLIC_AVATAR_PROVIDER` | Public | `stork_live` |
+| `NEXT_PUBLIC_STORK_AVATAR` | Public | `b` |
+| `NEXT_PUBLIC_STORK_SITE_KEY` | Public | Domain-bound key from `stork.ai/dashboard/live` |
+| `GEMINI_API_KEY` | **Private** (optional) | Same Google AI Studio key (used server-side by `/api/gemini/enrich`) |
+
+4. Click **Deploy**.
+5. Once Vercel gives you your live URL (e.g., `https://tradecheck-ai.vercel.app`), go back to Render → Environment and update `CORS_ORIGINS` and `FRONTEND_APP_URL` to match your exact Vercel URL (and custom domain if added), then trigger a quick Render restart/redeploy.
+
+---
+
+## Step 7 — Connect a Custom Domain (Optional)
+
+1. In Vercel: **Project → Settings → Domains → Add Domain** (e.g., `app.yourdomain.com`) and copy the DNS `CNAME` / `A` record shown by Vercel into your domain registrar.
+2. Add your custom domain to:
+   - Render `CORS_ORIGINS` (comma-separated: `https://app.yourdomain.com,https://tradecheck-ai.vercel.app`) & `FRONTEND_APP_URL`.
+   - Vercel `NEXT_PUBLIC_APP_URL`.
+   - Stork Live Dashboard (`stork.ai/dashboard/live`) to authorize `app.yourdomain.com`.
+
+---
+
+## Step 8 — Test Your Live Application
+
+1. Check backend health: open `https://<your-render-backend>.onrender.com/health` -> should show `{"status":"ok",...}`.
+2. Open your Vercel URL (`https://...`) -> verify the homepage loads over HTTPS with no console errors.
+3. Refresh an internal page directly (e.g., `/app/opportunity-map`, `/app/musafir`, `/privacy`, `/terms`) to verify deep links resolve HTTP `200`.
+4. Sign up or log in -> test **Global Opportunity Map** (3D globe renders, product search & country `Tariffs & Rules` work).
+5. Upload a sample trade PDF -> run verification -> download a PDF report to confirm Supabase Storage + PostgreSQL persistence.
+6. Open `/app/musafir` -> check Stork avatar (`b`) loads, ask a question in text/voice, and test **Start Live Conversation** (grant browser mic permission).
+
+---
+
+## Step 9 — Troubleshooting Common Errors
+
+| Symptom | Cause & Fix |
 |---|---|
-| `APP_ENV` | `production` |
-| `DEBUG` | `false` |
-| `DATABASE_URL` | PostgreSQL SSL URI |
-| `SECRET_KEY` | Auto-generated >= 64 chars random secret |
-| `SIGNING_SECRET` | Auto-generated >= 64 chars HMAC secret |
-| `STORAGE_BACKEND` | `supabase` (or `s3`) |
-| `SUPABASE_URL` | Your Supabase Project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Service Role Key |
-| `SUPABASE_STORAGE_BUCKET` | `trade-documents` |
-| `AI_DEFAULT_PROVIDER` | `gemini` |
-| `GEMINI_API_KEY` | Your live Gemini API key (server-side only) |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
-| `GEMINI_LIVE_MODEL` | `gemini-2.5-flash-native-audio-latest` |
-| `CORS_ORIGINS` | `https://your-domain.com,https://your-app.vercel.app` |
-| `FRONTEND_APP_URL` | `https://your-domain.com` |
-| `AVATAR_PROVIDER` | `stork_live` |
-| `STORK_DEFAULT_AVATAR` | `a` |
-| `STORK_SITE_KEY` | Free site key from `stork.ai/dashboard/live` bound to your production domain |
-
----
-
-## 3. Frontend Deployment (Vercel)
-
-1. Import the repository in Vercel and set **Root Directory** to `frontend`.
-2. [`frontend/vercel.json`](./frontend/vercel.json) is preconfigured (`npm install` / `npm run build`).
-3. Configure Vercel Environment Variables:
-
-| Variable | Value |
-|---|---|
-| `NEXT_PUBLIC_API_URL` | `https://<your-render-backend>.onrender.com/api/v1` |
-| `NEXT_PUBLIC_APP_URL` | `https://your-domain.com` |
-| `NEXT_PUBLIC_AVATAR_PROVIDER` | `stork_live` |
-| `NEXT_PUBLIC_STORK_AVATAR` | `a` |
-| `NEXT_PUBLIC_STORK_SITE_KEY` | Domain-scoped Stork Live site key (`stork.ai/dashboard/live`) |
-
-> Note: On `localhost`, `stork-live` works without a site key. For any public domain, register the domain at Stork Live (`stork.ai/live`) and supply `STORK_SITE_KEY` / `NEXT_PUBLIC_STORK_SITE_KEY` to remove the top site-key banner.
-
----
-
-## 4. Security & Post-Deploy Checklist
-
-- Confirm `GET https://<backend>/health` returns HTTP `200` and `"status": "ok"`.
-- Confirm `/privacy` and `/terms` resolve publicly over HTTPS.
-- Confirm `NEXT_PUBLIC_*` environment variables contain **zero** secret API keys (`GEMINI_API_KEY` stays strictly on the backend, which mints short-lived single-use ephemeral `auth_tokens` via `POST /api/v1/musafir/gemini-live/token`).
-- Test uploading a sample PDF to verify end-to-end Supabase/S3 storage write + HMAC signed-URL preview + ReportLab PDF generation.
+| `Backend API URL is not configured for this deployment` | `NEXT_PUBLIC_API_URL` was not added in Vercel or still points to `localhost`. Add `https://<render-url>/api/v1` in Vercel and **Redeploy**. |
+| `CORS error` or blocked requests in Browser Console | Your Vercel URL in Render `CORS_ORIGINS` has a trailing `/` or is missing. Remove trailing `/` and redeploy Render. |
+| Stork Avatar shows banner or fails with `Not Found` | Ensure `Root Directory = frontend` on Vercel so `frontend/public/stork-live/` assets deploy, and register your live domain in `stork.ai/dashboard/live`. |
+| First backend request takes ~30–50 seconds | Render Free tier spins down when idle; upgrade to Starter ($7/mo) or ping `/health` to keep it warm. |
+| Database errors on Render boot | Verify `DATABASE_URL` starts with `postgresql+psycopg://` (or `postgresql://`) and includes `?sslmode=require`, and `alembic upgrade head` succeeded in deploy logs. |

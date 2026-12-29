@@ -445,6 +445,12 @@ async def answer_universal_trade_query(
         return None
 
     prod_res = resolve_hs_or_clarify(prod_hint or query)
+    if (
+        not prod_hint
+        and prod_res.get("hs_code") == "UNRESOLVED"
+        and not any(k in low for k in ["tariff", "mfn duty", "fta", "cepa", "ecta", "dcts", "landed cost", "compare market", "cbam", "usfda", "saber"])
+    ):
+        return None
     # If query is ambiguous broad term AND user didn't give an explicit HS code, return clarification first
     if prod_res.get("needs_clarification") and not explicit_product:
         cand_lines = ", ".join(c["label"] for c in prod_res.get("candidate_hs_codes", [])[:4])

@@ -226,3 +226,50 @@ def test_musafir_universal_trade_expert_chat_and_live_tools(client):
     )
     assert r_map_ask.status_code == 200
     assert "300490" in r_map_ask.json()["answer"] or "FDA" in r_map_ask.json()["answer"]
+
+
+def test_production_safety_cors_health_and_persistent_scenarios(client):
+    from app.core.config import Settings
+
+    # 1. Health endpoint
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "ok"
+
+    # 2. CORS origin normalization strips trailing slashes & whitespace cleanly
+    s = Settings(
+        APP_ENV="production",
+        DEBUG=False,
+        SECRET_KEY="A" * 48,
+        SIGNING_SECRET="B" * 48,
+        DATABASE_URL="postgresql+psycopg://u:p@db.example.com:5432/postgres?sslmode=require",
+        CORS_ORIGINS=" https://tradecheck.vercel.app/ , https://tradecheck.ai/ ",
+        CORS_ORIGIN_REGEX=r"https://.*\.vercel\.app",
+    )
+    assert s.cors_origin_list == ["https://tradecheck.vercel.app", "https://tradecheck.ai"]
+
+    # 3. Saved scenarios & market alerts persist in DB cleanly
+    headers = _auth_headers(client, "prod_persist")
+    sc = client.post(
+        "/api/v1/opportunity-map/scenarios",
+        headers=headers,
+        json={
+            "name": "Germany Steel Baseline",
+            "product": "steel-flanges",
+            "origin": "IND",
+            "timeframe": "12m",
+            "tariff_override_pct": 3.7,
+        },
+    )
+    assert sc.status_code == 201
+    lst = client.get("/api/v1/opportunity-map/scenarios", headers=headers)
+    assert lst.status_code == 200
+    assert any(item["name"] == "Germany Steel Baseline" for item in lst.json()["scenarios"])
+
+    al = client.post(
+        "/api/v1/opportunity-map/alerts",
+        headers=headers,
+        json={"product": "steel-flanges", "country_iso3": "DEU", "country_name": "Germany", "active": True},
+    )
+    assert al.status_code == 200
+    assert any(a["country_iso3"] == "DEU" for a in al.json()["alerts"])

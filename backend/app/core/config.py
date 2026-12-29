@@ -30,7 +30,9 @@ class Settings(BaseSettings):
     REQUIRE_EMAIL_VERIFIED_LOGIN: bool = False
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    CORS_ORIGIN_REGEX: str = ""
     FRONTEND_APP_URL: str = "http://localhost:3000"
+    ENABLE_LOCAL_VOICE_WARMUP: bool = False
 
     DATABASE_URL: str = "sqlite:///./tradecheck_dev.db"
 
@@ -137,7 +139,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @property
     def storage_root(self) -> Path:

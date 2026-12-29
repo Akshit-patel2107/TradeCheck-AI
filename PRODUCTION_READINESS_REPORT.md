@@ -1,52 +1,51 @@
-# TradeCheck AI — Production Readiness Report
+# TradeCheck AI — Production & Vercel Deployment Readiness Report
 
-**Status:** Passed Engineering Verification (Local Development Live & Cloud Deployment Ready)  
-**Verified Stack:** Next.js 15.5.29 (App Router, TypeScript, Tailwind) · FastAPI + SQLAlchemy + Alembic · ReportLab · Stork Live (`stork-live@0.2.4`) + Google Gemini Live API (`gemini-2.5-flash-native-audio-latest` & `gemini-3.5-flash-lite`)
+**Status:** Verified Locally & Deployment Ready (`Vercel` + `Render` + `Supabase`)  
+**Audited Commit Baseline:** [`6abed19`](https://github.com/Akshit-patel2107/TradeCheck-AI) + latest Vercel/Render production hardening fixes  
+**Stack:** Next.js `15.5.29` (App Router, React 19, TypeScript, Tailwind) · FastAPI + SQLAlchemy 2 + Alembic (`postgresql+psycopg` / `pg8000` / SQLite dev) · Three.js + TopoJSON · ReportLab · Stork Live (`stork-live@0.2.4`) + Google Gemini Live (`BidiGenerateContentConstrained`)
 
 ---
 
-## 1. Automated Test & Build Results (Observed)
+## 1. Observed Automated Verification Results (Post-Final Edit)
 
-| Check | Command | Observed Result |
+| Verification Check | Command Executed | Observed Result |
 |---|---|---|
-| Backend Full Suite | `pytest -q` (`backend/`) | **137 passed, 0 failed** (including `tests/test_trade_upgrades_v2.py`) |
-| TypeScript Check | `npx tsc --noEmit` (`frontend/`) | **0 errors** |
-| Production Build | `npm run build` (`frontend/`) | **Compiled cleanly (32/32 pages generated)** |
-| Database Migration | `alembic upgrade head` (`backend/`) | Applied `3e1ec835332c_add_trade_intelligence_upgrades` |
-| Gemini Live Ephemeral Token | `POST /v1alpha/auth_tokens` + `BidiGenerateContentConstrained` WS | **HTTP 200 & `setupComplete` handshake verified live** |
+| Full Backend Test Suite | `$env:AI_DEFAULT_PROVIDER="deterministic"; pytest -q` (`backend/`) | **143 passed, 0 failed** (`96.77s`), covering auth, verification, Trade Upgrades v2, multilingual Musafir, Opportunity Map, all 6 mandatory global corridors, customs cascading tax math, and persistent scenarios/alerts |
+| TypeScript Typecheck | `npx.cmd tsc --noEmit` (`frontend/`) | **0 errors** |
+| Next.js Production Build | `npm.cmd run build` (`frontend/`) | **Compiled cleanly (32/32 static/dynamic routes generated)** |
+| Stork Live Asset & CDN Check | Live HTTP `GET` / `Range` probe | `/stork-live/` assets self-hosted in `frontend/public/stork-live/`; `cdn.jsdelivr.net/npm/stork-live-avatars@1/b.*` returned HTTP `200` with `Access-Control-Allow-Origin: *` |
+| External Live Trade APIs | Live probe in `backend/` | World Bank WDI (`200`), GOV.UK Trade Tariff v2 (`200`), UN Comtrade Preview (`200`); WTO Timeseries returned `401` without `WTO_API_KEY` (documented honestly) |
+
+> **Note:** Interactive `npm run lint` (`next lint`) prompts for initial `.eslintrc` creation in Next 15 when none exists; production type and syntax checks ran directly via `tsc --noEmit` and Next.js's built-in compiler validation inside `next build`.
 
 ---
 
-## 2. Implemented Platform Upgrades (1–14) & Digital Human Integration
+## 2. Production & Vercel Hardening Fixes Implemented
 
-1. **Smart LC Intelligence & Pre-Shipment Feasibility (`lc_engine.py`, `LCWorkspacePanel.tsx`)**
-   - Full editable LC metadata (number, applicant, beneficiary, issuing/advising bank, currency/amount/tolerance, latest shipment date, expiry date/place, presentation window, ports, partial/transshipment, certificates, shipping/insurance/special conditions, applicable rules).
-   - Dedicated Pre-Shipment Feasibility Engine clearly separating estimated operational risks (`pre_shipment_feasibility`) from confirmed discrepancies.
-   - Human-in-the-loop LC Amendment Intelligence (`LCAmendmentDraft` persistence, SWIFT MT707 wording + alternative wording + justification + buyer letter + export; **never auto-submitted**).
-2. **Multi-Document Cross-Verification & Side-by-Side Comparison (`verification.py`, `ComparisonDiffPanel.tsx`)**
-   - Cross-checks Commercial Invoice, Packing List, Bill of Lading / Air Waybill, Purchase Order, Certificate of Origin, Insurance Certificate, Shipping Bill, and LC clauses with `TC-DISC-xxx` identifiers, severity/task/document filters, and interactive cell-to-evidence jump.
-3. **Dynamic 3-Dimension Trade Risk Score (`risk_engine.py`, `DeadlinesRiskPanel.tsx`)**
-   - Tracks `LC Feasibility Risk`, `Documentation Discrepancy Risk`, and `Deadline & Operational Risk`, dynamically recalculating as findings/deadlines resolve.
-4. **Intelligent Deadline Management (`deadline_engine.py`, `DeadlinesRiskPanel.tsx`)**
-   - Derives LC shipment/expiry/presentation cutoffs, explicitly flags ambiguous Field 48 presentation calculations for user confirmation rather than guessing, and supports Timeline + Calendar views and custom reminders.
-5. **MUSAFIR AI 2.0 + Stork Live + Google Gemini Live (`StorkLiveStage.tsx`, `geminiLiveBridge.ts`, `api/v1/musafir.py`)**
-   - Real-time 3D neural avatar rendering via `stork-live` (preset faces `a`–`h`, graceful WebGL2 fallback).
-   - Continuous WebSocket bidirectional audio via server-minted ephemeral `auth_tokens` (`/musafir/gemini-live/token`) routing 24kHz PCM audio cleanly through `storkLive.speak(mediaStream)` with zero duplicate playback and instant barge-in interruption.
-   - Multilingual support across EN / HI / GU / Hinglish / Gujlish plus grounded **"Ask Your Documents"** (`POST /musafir/ask-documents`).
-6. **Trade Communication Centre (`communication_service.py`, `TradeCommunicationPanel.tsx`, `/app/communications`)**
-   - 7 structured templates for buyers, suppliers, CHAs, forwarders, shipping agents, and inspection agencies with Formal/Friendly tone and EN/HI/GU translation. WhatsApp sharing is explicitly copy-ready only.
-7. **Smart Document Correction Workspace & Clearly Labelled Draft Reports (`CorrectionDraft`, `pdf_report.py`)**
-   - Immutable original uploads with user-editable, approvable correction proposals and watermarked **Internal Corrected Draft** PDF output.
-8. **Reporting Centre (`pdf_report.py`, `reports.py`)**
-   - Generates 6 ReportLab PDF types (`lc_feasibility`, `pre_shipment_risk`, `verification_report`, `discrepancy_report`, `shipment_readiness`, `final_review`) plus `corrected_draft`, all containing audit scope, citations, and advisory limitations disclaimers.
-9. **Dashboard Attention & Intelligence Feed (`GET /analytics/intelligence-feed`, `/app`)**
-   - Live prioritized database queue across discrepancies, urgent/overdue deadlines, LCs under review, pending amendments, and risk distribution.
+1. **Vercel SSR & Bundle Optimization (`/app/opportunity-map`)**
+   - Wrapped `PhotorealGlobe` (`Three.js` + `TopoJSON` Canvas textures) in `next/dynamic(..., { ssr: false })` alongside `SatelliteFallbackMap` (`Leaflet`), cutting `/app/opportunity-map` initial route JS from `176 kB` (`407 kB` First Load) down to **`28 kB` (`259 kB` First Load)** and preventing server-side WebGL/DOM reference issues.
+2. **Production API URL Guard & CORS Hardening (`frontend/src/lib/api.ts`, `backend/app/core/config.py`, `backend/app/main.py`)**
+   - Normalized trailing slashes on `API_BASE` and `CORS_ORIGINS`.
+   - Added `isProductionApiMisconfigured()` so if a user deploys to an HTTPS domain without setting `NEXT_PUBLIC_API_URL`, API and WebSocket calls surface an actionable configuration message instead of silently calling `http://localhost:8000`.
+   - Added `CORS_ORIGIN_REGEX` support in FastAPI `CORSMiddleware` (defaulting to `https://.*\.vercel\.app` in `render.yaml`) so Vercel preview URLs work out-of-the-box.
+3. **Ephemeral Filesystem Elimination (`backend/app/api/v1/opportunity_map.py`, `backend/app/services/storage.py`)**
+   - Migrated Opportunity Map `/scenarios` and `/alerts` persistence from local `./storage/*.json` files to SQL (`MarketResearchQuery` table) so saved scenarios and alerts survive Render container restarts and redeploys.
+   - Configured `STORAGE_BACKEND=supabase` in [`render.yaml`](./render.yaml) (with S3 SigV4 adapter also supported) for persistent document storage.
+4. **Cloud Memory & Boot Reliability (`backend/app/main.py`, `render.yaml`)**
+   - Added `ENABLE_LOCAL_VOICE_WARMUP=false` by default in `APP_ENV=production` so Render starter instances (512 MB RAM) do not download/load ~145 MB+ local Whisper weights into memory at startup while Gemini Live native audio (`wss://generativelanguage.googleapis.com/...`) runs cleanly.
+   - Standardized Stork Live identity (`STORK_DEFAULT_AVATAR=b`) across [`StorkLiveStage.tsx`](./frontend/src/components/musafir/StorkLiveStage.tsx), [`render.yaml`](./render.yaml), and [`DEPLOYMENT_GUIDE.md`](./DEPLOYMENT_GUIDE.md).
+5. **Stork Asset Caching & Environment Documentation (`frontend/vercel.json`, `.env.example`, `frontend/.env.example`)**
+   - Added `Cache-Control` and `Access-Control-Allow-Origin` headers for `/stork-live/*` workers/assets in `frontend/vercel.json`.
+   - Updated both `.env.example` templates documenting every private vs public variable, origin URLs, and Render vs Vercel placement.
 
 ---
 
-## 3. Production Security, Storage & Deployment Readiness
+## 3. Architecture Summary & External Key Requirements
 
-- **Secrets Isolation:** `.env` and `.env.local` are gitignored; browser never receives permanent `GEMINI_API_KEY`. Only authenticated ephemeral single-use tokens are minted via `/api/v1/musafir/gemini-live/token`.
-- **Cloud Storage Adapters (`storage.py`):** Production-ready implementations for `local`, `supabase` (Supabase Storage REST + service role key), and `s3` (AWS SigV4 REST client).
-- **Legal, Security Headers & Hosting Configs:** Added public `/privacy`, `/terms`, branded `not-found.tsx`, `error.tsx`, HTTP security headers in `next.config.mjs`, [`frontend/vercel.json`](./frontend/vercel.json), [`render.yaml`](./render.yaml), and [`DEPLOYMENT_GUIDE.md`](./DEPLOYMENT_GUIDE.md).
-- **Important Pre-Deploy Production Action:** Register your public deployment domain on Stork Live (`stork.ai/dashboard/live`) to obtain `STORK_SITE_KEY` / `NEXT_PUBLIC_STORK_SITE_KEY`, configure `STORAGE_BACKEND=supabase` (or `s3`) + PostgreSQL `DATABASE_URL` in Render, and point Vercel `NEXT_PUBLIC_API_URL` to your deployed HTTPS backend URL.
+- **Frontend (`frontend/`) → Vercel** (`Root Directory: frontend`, Framework: `Next.js`).
+- **Backend (`backend/`) → Render** (`render.yaml`, Python `uvicorn` + `alembic upgrade head`, persistent `PostgreSQL` + `Supabase Storage` or `AWS S3`). A separate host from Vercel is required for long-running FastAPI routes, PDF/OCR processing, and Musafir WebSockets (`/api/v1/musafir/ws`).
+- **API Keys / Credentials Required for Full Live Features:**
+  - `DATABASE_URL` + `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (PostgreSQL + persistent document uploads)
+  - `GEMINI_API_KEY` (Gemini text reasoning, document verification assist, and backend-minted ephemeral tokens for Gemini Live audio)
+  - `STORK_SITE_KEY` / `NEXT_PUBLIC_STORK_SITE_KEY` (authorized for your live Vercel/custom domain at `stork.ai/dashboard/live`)
+  - Optional: `WTO_API_KEY` (unlocks live WTO Timeseries API; World Bank, GOV.UK Tariff v2, GDELT, and UN Comtrade preview work without keys) and `COMTRADE_API_KEY` / `OPENAI_API_KEY`.

@@ -49,7 +49,7 @@ import {
   type DiagnosticEntry,
   type DiagnosticsMap,
 } from "@/lib/musafirDiagnostics";
-import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
+import { API_BASE, BACKEND_ORIGIN, apiFetch, isProductionApiMisconfigured, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   createAvatarAdapter,
@@ -786,6 +786,10 @@ export default function MusafirConsultantPage() {
   // Full-duplex WebSocket streaming pipeline
   useEffect(() => {
     if (!activeOrg || typeof window === "undefined") return;
+    if (isProductionApiMisconfigured()) {
+      setFriendlyNotice("Configure NEXT_PUBLIC_API_URL on Vercel to connect live backend voice streaming.");
+      return;
+    }
     const token = localStorage.getItem("tc_access_token");
     if (!token) return;
 

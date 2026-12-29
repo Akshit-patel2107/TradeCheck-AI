@@ -22,7 +22,10 @@ import { TradeCheckLogo } from "@/components/marketing/Navbar";
 import { GeminiSettingsModal } from "@/components/app/GeminiSettingsModal";
 import { API_BASE, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { PhotorealGlobe } from "@/components/opportunity-map/PhotorealGlobe";
+const PhotorealGlobe = dynamic(
+  () => import("@/components/opportunity-map/PhotorealGlobe").then((m) => m.PhotorealGlobe),
+  { ssr: false }
+);
 const SatelliteFallbackMap = dynamic(
   () => import("@/components/opportunity-map/SatelliteFallbackMap").then((m) => m.SatelliteFallbackMap),
   { ssr: false }

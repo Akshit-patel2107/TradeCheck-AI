@@ -1,5 +1,13 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/+$/, "");
 export const BACKEND_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, "");
+
+export function isProductionApiMisconfigured(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  const isLocalHost = host === "localhost" || host === "127.0.0.1" || host === "::1";
+  const targetsLocalApi = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(API_BASE);
+  return !isLocalHost && targetsLocalApi;
+}
 
 export function resolveBackendUrl(path: string) {
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
@@ -75,6 +83,11 @@ export async function apiFetch<T = unknown>(
     normPath.startsWith("/auth/refresh");
 
   const makeRequest = async (overrideToken?: string | null) => {
+    if (isProductionApiMisconfigured()) {
+      throw new Error(
+        "Backend API URL is not configured for this deployment. Set NEXT_PUBLIC_API_URL in your Vercel environment settings to your deployed HTTPS backend URL."
+      );
+    }
     const authToken =
       overrideToken ?? token ?? (typeof window !== "undefined" ? localStorage.getItem("tc_access_token") : null);
     const activeOrg = orgId ?? (typeof window !== "undefined" ? localStorage.getItem("tc_org_id") : null);
