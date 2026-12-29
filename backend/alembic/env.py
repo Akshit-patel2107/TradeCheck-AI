@@ -19,7 +19,7 @@ if db_url.startswith("postgresql://"):
     except ImportError:
         db_url = db_url.replace("postgresql://", "postgresql+pg8000://", 1)
 
-config.set_main_option("sqlalchemy.url", db_url)
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 
