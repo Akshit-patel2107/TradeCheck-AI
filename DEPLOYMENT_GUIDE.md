@@ -1,6 +1,6 @@
 # TradeCheck AI — Step-by-Step Public Deployment Guide (Vercel + Render + Supabase)
 
-This beginner-friendly guide takes your existing repository (`Akshit-patel2107/TradeCheck-AI`) from local development to a live, HTTPS public URL using **Vercel** (Next.js frontend) and **Render** (FastAPI Python backend), backed by **Supabase** (PostgreSQL + private file storage).
+This beginner-friendly guide takes your existing repository (`Akshit-patel2107/TradeCheck-AI`) from local development to a **100% Free ($0/month)** live HTTPS public URL using **Vercel Hobby Free Tier** (Next.js frontend), **Render Free Tier** (FastAPI Python backend via `plan: free`), and **Supabase Free Tier** (PostgreSQL + private file storage).
 
 Why two hosts?
 - **Vercel** runs the Next.js UI, 3D Globe (`Three.js`), charts, and `/api/gemini/enrich`.
@@ -55,14 +55,18 @@ Ensure `.env`, `backend/.env`, `frontend/.env.local`, and `*.db` files are NEVER
 
 ## Step 5 — Deploy the Backend Service on Render
 
-1. Go to [render.com](https://dashboard.render.com) → **New + → Blueprint** (or **Web Service** connected to your GitHub repo).
-2. If choosing **Web Service** manually instead of [`render.yaml`](./render.yaml):
-   - **Root Directory**: `backend`
-   - **Runtime**: `Python 3`
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Pre-Deploy Command**: `alembic upgrade head`
-   - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-   - **Health Check Path**: `/health`
+The repository root includes [`render.yaml`](./render.yaml), preconfigured for **Render Free Tier (`plan: free`, $0/month)**:
+- **Root Directory**: `backend`
+- **Build**: `pip install -r requirements-render.txt` (trimmed for fast builds within 512 MB Free RAM; relies on Gemini Live + Edge Neural TTS without heavy local Whisper ONNX weights)
+- **Start (with migration)**: `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Healthcheck**: `/health`
+
+If creating a Web Service manually instead of importing [`render.yaml`](./render.yaml), set **Plan = Free ($0/month)**:
+- **Root Directory**: `backend`
+- **Runtime**: `Python 3`
+- **Build Command**: `pip install -r requirements-render.txt`
+- **Start Command**: `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path**: `/health`
 3. Add these **Environment Variables** in Render (private server-side only):
 
 | Variable | Required? | Value / Notes |
