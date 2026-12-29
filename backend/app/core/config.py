@@ -109,6 +109,26 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":
+        url = (self.DATABASE_URL or "").strip()
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://"):]
+        if url.startswith("postgresql"):
+            scheme, sep, rest = url.partition("://")
+            if sep and rest:
+                slash_idx = rest.find("/")
+                authority = rest if slash_idx == -1 else rest[:slash_idx]
+                suffix = "" if slash_idx == -1 else rest[slash_idx:]
+                if "@" in authority and ":" in authority.rsplit("@", 1)[0]:
+                    userinfo, hostpart = authority.rsplit("@", 1)
+                    user, _, password = userinfo.partition(":")
+                    if "@" in password:
+                        password = password.replace("@", "%40")
+                    url = f"{scheme}://{user}:{password}@{hostpart}{suffix}"
+            if "supabase." in url.lower() and "sslmode=" not in url.lower():
+                joiner = "&" if "?" in url else "?"
+                url = f"{url}{joiner}sslmode=require"
+        self.DATABASE_URL = url
+
         env = self.APP_ENV.lower()
         if env == "production":
             if self.DEBUG:
