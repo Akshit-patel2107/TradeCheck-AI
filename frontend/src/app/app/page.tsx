@@ -147,6 +147,12 @@ export default function DashboardOverviewPage() {
     enabled: Boolean(activeOrg),
   });
 
+  const { data: intelFeed } = useQuery<any>({
+    queryKey: ["intel-feed", activeOrg?.id],
+    queryFn: () => apiFetch("/analytics/intelligence-feed"),
+    enabled: Boolean(activeOrg),
+  });
+
   const {
     data: transactions = [],
     isLoading: loadingTx,
@@ -732,6 +738,85 @@ export default function DashboardOverviewPage() {
           </p>
         </Link>
       </div>
+
+      {/* Upgrade 10: Attention Required + Active Trade Intelligence Summary */}
+      {intelFeed && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="lg:col-span-7 min-w-0">
+            <SurfaceCard
+              title="Attention Required"
+              subtitle="Prioritized actionable discrepancies, approaching LC cutoffs, and date calculations needing confirmation"
+            >
+              {(intelFeed.attention_required || []).length === 0 ? (
+                <div className="py-5 text-center text-xs text-[var(--tc-ink-muted)]">
+                  No urgent pre-shipment blockers flagged right now.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[230px] overflow-y-auto pr-1">
+                  {intelFeed.attention_required.map((item: any, idx: number) => (
+                    <Link
+                      key={idx}
+                      href={item.href}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)]/70 p-3 text-xs hover:border-[var(--tc-teal)] transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold uppercase ${severityBadgeClass(item.priority)}`}>
+                            {item.priority}
+                          </span>
+                          <span className="font-semibold text-[var(--tc-ink)] truncate">{item.title}</span>
+                        </div>
+                        <p className="text-[11px] text-[var(--tc-ink-muted)] mt-0.5 truncate">{item.subtitle}</p>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-[var(--tc-teal)] shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </SurfaceCard>
+          </div>
+          <div className="lg:col-span-5 min-w-0">
+            <SurfaceCard
+              title="Trade Intelligence Snapshot"
+              subtitle="Live LC reviews, pending amendments & transaction risk distribution"
+            >
+              <div className="grid grid-cols-3 gap-2.5 text-xs mb-3.5">
+                <div className="rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)]/70 p-3">
+                  <span className="text-[11px] text-[var(--tc-ink-muted)]">LCs Tracked</span>
+                  <p className="mt-1 text-lg font-semibold text-[var(--tc-ink)] tabular-nums">
+                    {intelFeed.counts?.lcs_under_review ?? 0}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)]/70 p-3">
+                  <span className="text-[11px] text-[var(--tc-ink-muted)]">Pending Amendments</span>
+                  <p className="mt-1 text-lg font-semibold text-[var(--tc-ink)] tabular-nums">
+                    {intelFeed.counts?.pending_amendments ?? 0}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)]/70 p-3">
+                  <span className="text-[11px] text-[var(--tc-ink-muted)]">Active Deadlines</span>
+                  <p className="mt-1 text-lg font-semibold text-[var(--tc-ink)] tabular-nums">
+                    {intelFeed.counts?.upcoming_deadlines ?? 0}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold text-[var(--tc-ink-muted)]">Risk Distribution</p>
+                <div className="flex flex-wrap gap-2">
+                  {(intelFeed.risk_distribution || []).map((r: any) => (
+                    <span
+                      key={r.level}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-semibold tabular-nums ${severityBadgeClass(r.level)}`}
+                    >
+                      {r.level}: {r.count}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </SurfaceCard>
+          </div>
+        </div>
+      )}
 
       {/* Recent Transactions Table (Ref 1 Homies Lab Style) */}
       <SurfaceCard

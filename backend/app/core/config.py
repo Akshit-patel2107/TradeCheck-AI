@@ -52,9 +52,17 @@ class Settings(BaseSettings):
 
     AI_DEFAULT_PROVIDER: str = "deterministic"  # gemini | openai | deterministic
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_LIVE_MODEL: str = "gemini-2.5-flash-native-audio-latest"
+    GEMINI_LIVE_VOICE: str = "Orus"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+
+    # Digital Human Avatar (Stork Live + Gemini Live)
+    AVATAR_PROVIDER: str = "stork_live"  # stork_live | tavus | simli | heygen | phoneme_orb
+    STORK_SITE_KEY: str = ""
+    STORK_DEFAULT_AVATAR: str = "b"
+    PUBLIC_APP_DOMAIN: str = ""
 
     TESSERACT_CMD: str = ""
     OCR_DPI: int = 250
@@ -82,6 +90,8 @@ class Settings(BaseSettings):
     EXCHANGE_RATE_API_URL: str = ""
     CARRIER_TRACKING_API_URL: str = ""
     CARRIER_TRACKING_API_KEY: str = ""
+    WTO_API_KEY: str = ""
+    COMTRADE_API_KEY: str = ""
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

@@ -18,6 +18,7 @@ from app.api.v1 import (
     organisations,
     reports,
     trade_intel,
+    trade_workspace,
     transactions,
     verification,
 )
@@ -42,3 +43,4 @@ api_router.include_router(finance.router)
 api_router.include_router(operations.router)
 api_router.include_router(musafir.router)
 api_router.include_router(opportunity_map.router)
+api_router.include_router(trade_workspace.router)

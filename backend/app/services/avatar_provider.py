@@ -20,6 +20,7 @@ def evaluate_digital_human_providers() -> Dict[str, Any]:
     heygen_ready = bool(settings.HEYGEN_API_KEY and settings.HEYGEN_AVATAR_ID)
     tavus_ready = bool(settings.TAVUS_API_KEY and (tavus_face or tavus_pal))
 
+    stork_ready = settings.AVATAR_PROVIDER.lower().strip() == "stork_live"
     selected_provider = "local_phoneme_studio"
     if simli_ready:
         selected_provider = "simli_webrtc"
@@ -37,12 +38,19 @@ def evaluate_digital_human_providers() -> Dict[str, Any]:
     return {
         "active_mode": selected_provider,
         "live_webrtc_ready": simli_ready or heygen_ready or tavus_ready,
+        "stork_live_ready": stork_ready,
+        "avatar_sdk": "stork_live" if stork_ready else selected_provider,
+        "stork_default_avatar": settings.STORK_DEFAULT_AVATAR or "a",
         "recommended_production_engine": "simli_webrtc",
         "missing_credentials_for_webrtc": missing_recommended if not (simli_ready or heygen_ready or tavus_ready) else [],
         "honest_status_message": (
-            f"Live WebRTC Digital Human ({selected_provider}) active."
-            if (simli_ready or heygen_ready or tavus_ready)
-            else "Running Phoneme-Synced Studio Mode (IPA 15-viseme + Web Audio clock). Add SIMLI_API_KEY + SIMLI_FACE_ID (or HeyGen/Tavus credentials) to activate external neural WebRTC video."
+            f"Stork Live WebGL2 Digital Human ('{settings.STORK_DEFAULT_AVATAR}') paired with Google Gemini Live API is ready."
+            if stork_ready
+            else (
+                f"Live WebRTC Digital Human ({selected_provider}) active."
+                if (simli_ready or heygen_ready or tavus_ready)
+                else "Running Phoneme-Synced Studio Mode (IPA 15-viseme + Web Audio clock)."
+            )
         ),
         "providers": {
             "simli": {

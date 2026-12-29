@@ -4,9 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowLeft,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  FileSearch,
   Languages,
   Loader2,
   Mic,
@@ -27,6 +31,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import type { StorkLive } from "stork-live";
 import {
   IntelligenceDrawerPanel,
   type WorkspacePulseData,
@@ -38,7 +43,12 @@ import {
   type GeminiEnrichResponse,
   type InsightLang,
 } from "@/lib/geminiSettings";
-import { useTavusDailyAvatar } from "@/lib/useTavusDailyAvatar";
+import { GeminiLiveAudioBridge, type LiveSessionState } from "@/lib/geminiLiveBridge";
+import {
+  createInitialDiagnostics,
+  type DiagnosticEntry,
+  type DiagnosticsMap,
+} from "@/lib/musafirDiagnostics";
 import { API_BASE, BACKEND_ORIGIN, apiFetch, refreshAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -210,59 +220,165 @@ export default function MusafirConsultantPage() {
   const [geminiByMsgId, setGeminiByMsgId] = useState<
     Record<string, { loading: boolean; data?: GeminiEnrichResponse }>
   >({});
+  const [askDocsMode, setAskDocsMode] = useState(false);
 
-  // Replaceable Avatar Adapter State
+  // Stork Live + Google Gemini Live Audio Bridge state
+  const storkLiveRef = useRef<StorkLive | null>(null);
+  const geminiBridgeRef = useRef<GeminiLiveAudioBridge | null>(null);
+  const [liveState, setLiveState] = useState<LiveSessionState>("idle");
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const [liveMicMuted, setLiveMicMuted] = useState(false);
+  const [avatarMounted, setAvatarMounted] = useState(false);
+  const [userAudioDetected, setUserAudioDetected] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsMap>(() => createInitialDiagnostics());
+  const [showDiagnosticsModal, setShowDiagnosticsModal] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(true);
+  const [liveMessages, setLiveMessages] = useState<TurnMessage[]>([]);
+
+  // Replaceable Avatar Adapter State (legacy fallback adapter)
   const adapterRef = useRef<IAvatarProviderAdapter>(new VoiceOrbFallbackAdapter());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [avatarDisclosure, setAvatarDisclosure] = useState<string>(
-    "Avatar offline · Voice & Text active"
+    "Stork Live + Gemini Live Ready"
   );
   const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null);
   const retryAttemptRef = useRef(0);
 
-  const handleTavusSpeakingChange = useCallback((speaking: boolean) => {
-    setStageState((prev) => {
-      if (speaking) return "speaking";
-      return prev === "speaking" ? "ready" : prev;
-    });
+  const handleDiagnostic = useCallback((entry: DiagnosticEntry) => {
+    setDiagnostics((prev) => ({ ...prev, [entry.key]: entry }));
   }, []);
 
-  const handleTavusUtterance = useCallback(
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOnline = () =>
+      handleDiagnostic({
+        key: "network",
+        label: "Network Connectivity",
+        state: "ok",
+        detail: "Browser network online",
+      });
+    const onOffline = () =>
+      handleDiagnostic({
+        key: "network",
+        label: "Network Connectivity",
+        state: "error",
+        detail: "Browser reports offline — live WebSocket suspended",
+      });
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [handleDiagnostic]);
+
+  const handleMountStork = useCallback((live: StorkLive | null, mounted: boolean) => {
+    storkLiveRef.current = live;
+    setAvatarMounted(mounted);
+    geminiBridgeRef.current?.attachStork(live);
+  }, []);
+
+  const handleLiveUtterance = useCallback(
     (role: "user" | "assistant", text: string) => {
       const orgId = activeOrg?.id;
       const convId = selectedConvIdRef.current;
-      if (!orgId || !convId || !text.trim()) return;
-      qc.setQueryData<TurnMessage[]>(["musafir-msgs", orgId, convId], (prev = []) => {
-        const tail = prev[prev.length - 1];
-        if (tail && tail.role === role && tail.content.trim() === text.trim()) {
-          return prev;
-        }
-        return [
-          ...prev,
-          {
-            id: `tavus-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            role,
-            language: languageRef.current,
-            content: text.trim(),
-            provider_used: "tavus_cvi",
-          },
-        ];
-      });
+      if (!text.trim()) return;
+      const item: TurnMessage = {
+        id: `gemini-live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role,
+        language: languageRef.current,
+        content: text.trim(),
+        provider_used: "gemini_live_audio",
+      };
+      if (orgId && convId) {
+        qc.setQueryData<TurnMessage[]>(["musafir-msgs", orgId, convId], (prev = []) => {
+          const tail = prev[prev.length - 1];
+          if (tail && tail.role === role) {
+            // Merge incremental streaming transcript fragments cleanly
+            if (text.trim() === tail.content.trim()) return prev;
+            const sep = text.startsWith(" ") || tail.content.endsWith(" ") ? "" : " ";
+            return [...prev.slice(0, -1), { ...tail, content: `${tail.content}${sep}${text.trim()}`.trim() }];
+          }
+          return [...prev, item];
+        });
+      } else {
+        setLiveMessages((prev) => {
+          const tail = prev[prev.length - 1];
+          if (tail && tail.role === role) {
+            if (text.trim() === tail.content.trim()) return prev;
+            const sep = text.startsWith(" ") || tail.content.endsWith(" ") ? "" : " ";
+            return [...prev.slice(0, -1), { ...tail, content: `${tail.content}${sep}${text.trim()}`.trim() }];
+          }
+          return [...prev, item];
+        });
+      }
     },
     [activeOrg?.id, qc]
   );
 
-  const tavus = useTavusDailyAvatar({
-    autoConnect: true,
-    speakerMuted: !autoSpeak,
-    onReplicaSpeakingChange: handleTavusSpeakingChange,
-    onUtterance: handleTavusUtterance,
-  });
+  const handleStartLive = useCallback(async () => {
+    if (!geminiBridgeRef.current) {
+      geminiBridgeRef.current = new GeminiLiveAudioBridge({
+        onStateChange: (st, detail) => {
+          setLiveState(st);
+          setLiveNotice(detail || null);
+          if (st === "error") {
+            setStageState("connection unavailable");
+          } else if (st === "idle") {
+            setStageState("ready");
+          }
+        },
+        onSpeakingChange: (speaking) => {
+          setStageState((prev) => {
+            if (speaking) return "speaking";
+            return prev === "speaking" ? "ready" : prev;
+          });
+        },
+        onUserSpeakingChange: (detected) => {
+          setUserAudioDetected(detected);
+        },
+        onTranscript: handleLiveUtterance,
+        onDiagnostic: handleDiagnostic,
+      });
+    }
+    setLiveMicMuted(false);
+    await geminiBridgeRef.current.connect({
+      transactionId: contextTxId || null,
+      preferredLanguage: languageRef.current,
+      storkLive: storkLiveRef.current,
+    });
+  }, [contextTxId, handleDiagnostic, handleLiveUtterance]);
+
+  const handleStopLive = useCallback(() => {
+    geminiBridgeRef.current?.disconnect();
+    setLiveState("idle");
+    setLiveNotice(null);
+    setLiveMicMuted(false);
+    setUserAudioDetected(false);
+    setStageState("ready");
+  }, []);
+
+  const handleToggleLiveMicMute = useCallback(() => {
+    if (!geminiBridgeRef.current) return;
+    const next = !geminiBridgeRef.current.isMicMuted();
+    geminiBridgeRef.current.setMicMuted(next);
+    setLiveMicMuted(next);
+  }, []);
+
+  const handleInterruptLiveSpeech = useCallback(() => {
+    geminiBridgeRef.current?.interruptOutputSpeech();
+    setStageState("ready");
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      geminiBridgeRef.current?.disconnect();
+    };
+  }, []);
+
   const tavusConnectedRef = useRef(false);
   const tavusEchoRef = useRef<(text: string) => boolean>(() => false);
-  tavusConnectedRef.current = tavus.status === "connected" && tavus.remoteVideoReady;
-  tavusEchoRef.current = tavus.echoSpeech;
 
   const micSessionRef = useRef<MicRecorderSession | null>(null);
   const bargeInRef = useRef<BargeInMonitor | null>(null);
@@ -475,6 +591,11 @@ export default function MusafirConsultantPage() {
       audioElRef.current.currentTime = 0;
       audioElRef.current = null;
     }
+    try {
+      storkLiveRef.current?.stop();
+    } catch {
+      // ignore
+    }
     void adapterRef.current.interrupt();
 
     if (markInterrupted) {
@@ -493,7 +614,7 @@ export default function MusafirConsultantPage() {
 
   const startMicRecordingRef = useRef<(existingStream?: MediaStream) => void>(() => {});
 
-  const playNextInQueue = useCallback(() => {
+  const playNextInQueue = useCallback(async () => {
     if (isPlayingQueueRef.current) return;
     const next = playbackQueueRef.current.shift();
     if (!next) {
@@ -538,6 +659,23 @@ export default function MusafirConsultantPage() {
       const raw = atob(next.audio_b64);
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+
+      // Drive Stork Live lip-synced output if mounted (zero duplicate audio playback!)
+      if (storkLiveRef.current && liveState !== "connected") {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = storkLiveRef.current.ctx || new AC();
+        storkLiveRef.current.ctx = ctx;
+        if (ctx.state !== "running") await ctx.resume();
+        const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        if (turnStartPerfRef.current !== null) {
+          setLastTtfaMs(Math.round(performance.now() - turnStartPerfRef.current));
+          turnStartPerfRef.current = null;
+        }
+        await storkLiveRef.current.speak(decoded);
+        onChunkFinished();
+        return;
+      }
+
       const blob = new Blob([bytes], { type: next.content_type || "audio/wav" });
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
@@ -565,7 +703,7 @@ export default function MusafirConsultantPage() {
     } catch {
       onChunkFinished();
     }
-  }, [stopSpeechOutput]);
+  }, [liveState, stopSpeechOutput]);
 
   const enqueueSpeech = useCallback(
     async (sentences: string[], lang: PreferredLanguage, directChunks?: QueuedChunk[]) => {
@@ -743,8 +881,9 @@ export default function MusafirConsultantPage() {
 
   const sendTurn = useCallback(
     async (overrideText?: string, mode: "text" | "voice" = "text") => {
-      const queryText = (overrideText ?? input).trim();
-      if (!queryText) return;
+      const rawQuery = (overrideText ?? input).trim();
+      if (!rawQuery) return;
+      const queryText = askDocsMode && !rawQuery.startsWith("[ASK DOCUMENTS]") ? `[ASK DOCUMENTS] ${rawQuery}` : rawQuery;
 
       const wasSpeaking = stageState === "speaking";
       stopSpeechOutput(wasSpeaking);
@@ -810,7 +949,7 @@ export default function MusafirConsultantPage() {
         setFriendlyNotice("I couldn't reach the TradeCheck assistant service right now. Please try again shortly.");
       }
     },
-    [activeOrg?.id, contextTxId, enqueueSpeech, input, qc, stageState, stopSpeechOutput]
+    [activeOrg?.id, askDocsMode, contextTxId, enqueueSpeech, input, qc, stageState, stopSpeechOutput]
   );
 
   const transcribeAndSendBlob = useCallback(
@@ -996,20 +1135,20 @@ export default function MusafirConsultantPage() {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-transparent text-[var(--tc-ink)]">
-      {/* TOP BAR: Return to Dashboard + MUSAFIR AI + Status + EN/HI/GU + Settings + Intelligence */}
+      {/* TOP BAR: Responsive on mobile (390px) with zero occlusion */}
       <header className="relative z-30 flex min-h-[60px] shrink-0 items-center justify-between gap-2 border-b border-[var(--tc-border)] bg-[var(--tc-surface)]/85 backdrop-blur-md px-3 py-2 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Link
             href="/app"
             aria-label="Return to Dashboard"
-            className="tc-chip inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--tc-ink)] transition-colors hover:border-[var(--tc-teal)]"
+            className="tc-chip inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[var(--tc-ink)] transition-colors hover:border-[var(--tc-teal)]"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" />
             <span className="hidden md:inline">Return to Dashboard</span>
           </Link>
 
           <div className="flex min-w-0 items-center gap-2">
-            <span className="tc-chip inline-flex shrink-0 items-center whitespace-nowrap bg-[var(--tc-navy)] px-3 py-1 text-[11px] font-semibold tracking-wide text-white">
+            <span className="tc-chip inline-flex shrink-0 items-center whitespace-nowrap bg-[var(--tc-navy)] px-2.5 sm:px-3 py-1 text-[11px] font-semibold tracking-wide text-white">
               MUSAFIR AI
             </span>
           </div>
@@ -1055,10 +1194,10 @@ export default function MusafirConsultantPage() {
             }}
             aria-expanded={showLangMenu}
             aria-label="Language Selector"
-            className="tc-btn inline-flex min-h-[40px] max-w-[140px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)] sm:max-w-none"
+            className="tc-btn inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
           >
             <Languages className="h-4 w-4 shrink-0 text-[var(--tc-blue)]" />
-            <span className="truncate">{activeLangOption.label}</span>
+            <span className="hidden sm:inline truncate max-w-[110px]">{activeLangOption.label}</span>
           </button>
 
           {showLangMenu && (
@@ -1253,13 +1392,32 @@ export default function MusafirConsultantPage() {
             </>
           )}
 
+          {/* Diagnostics Status Button */}
+          <button
+            type="button"
+            onClick={() => setShowDiagnosticsModal(true)}
+            aria-label="Open Musafir System Diagnostics"
+            className="tc-btn inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--tc-border)] bg-[var(--tc-surface)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
+          >
+            <Activity
+              className={`h-4 w-4 shrink-0 ${
+                Object.values(diagnostics).some((d) => d.state === "error")
+                  ? "text-[var(--tc-red)]"
+                  : Object.values(diagnostics).some((d) => d.state === "warning")
+                  ? "text-[var(--tc-amber)]"
+                  : "text-[var(--tc-green)]"
+              }`}
+            />
+            <span className="hidden lg:inline">Diagnostics</span>
+          </button>
+
           {/* Toggle Secondary Intelligence Slide-Over Drawer */}
           <button
             type="button"
             onClick={() => setShowIntelPanel((v) => !v)}
             aria-expanded={showIntelPanel}
             aria-label="Toggle Intelligence Panel"
-            className={`tc-btn inline-flex min-h-[40px] items-center gap-2 border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`tc-btn inline-flex min-h-[38px] items-center gap-1.5 border px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               showIntelPanel
                 ? "border-[var(--tc-navy)] bg-[var(--tc-navy)] text-white"
                 : "border-[var(--tc-border)] bg-[var(--tc-surface)] text-[var(--tc-ink)] hover:border-[var(--tc-blue)]"
@@ -1273,7 +1431,7 @@ export default function MusafirConsultantPage() {
             <span className="hidden sm:inline">Intelligence</span>
             {pulseData?.verification_state && (
               <span
-                className={`tc-chip tc-num px-2 py-0.5 text-[10px] font-semibold ${
+                className={`hidden md:inline-flex tc-chip tc-num px-2 py-0.5 text-[10px] font-semibold ${
                   showIntelPanel
                     ? "bg-white/15 text-white"
                     : pulseData.verification_state.discrepancies_count > 0
@@ -1297,30 +1455,18 @@ export default function MusafirConsultantPage() {
             <div className="shrink-0">
               <VoiceAssistantStage
                 stageState={stageState}
-                adapter={adapterRef.current}
-                videoReady={videoReady}
-                videoRef={videoRef}
-                audioBands={audioBands}
-                audioEnergy={audioEnergy}
-                avatarDisclosure={tavus.status === "fallback" ? tavus.statusNote : avatarDisclosure}
-                retryCountdownSec={retryCountdownSec}
-                onRetryAvatar={() => void connectAvatarSession()}
                 verificationStatus={verificationStatus}
-                tavusStatus={tavus.status}
-                tavusRemoteVideoReady={tavus.remoteVideoReady}
-                tavusMicMuted={tavus.micMuted}
-                tavusAudioBlocked={tavus.audioBlocked}
-                tavusError={tavus.error}
-                tavusVideoRef={tavus.remoteVideoRef}
-                tavusAudioRef={tavus.remoteAudioRef}
-                onSyncTavusMedia={() => {
-                  tavus.syncVideoElement();
-                  tavus.syncAudioElement();
-                }}
-                onStartTavus={() => void tavus.startConversation()}
-                onEndTavus={() => void tavus.endConversation()}
-                onToggleTavusMute={() => void tavus.toggleMute()}
-                onUnlockTavusAudio={tavus.unlockAudio}
+                liveState={liveState}
+                liveNotice={liveNotice}
+                micMuted={liveMicMuted}
+                userAudioDetected={userAudioDetected}
+                avatarMounted={avatarMounted}
+                onMountStork={handleMountStork}
+                onStartLive={() => void handleStartLive()}
+                onStopLive={handleStopLive}
+                onToggleMicMute={handleToggleLiveMicMute}
+                onInterruptSpeech={handleInterruptLiveSpeech}
+                onDiagnostic={handleDiagnostic}
               />
             </div>
 
@@ -1342,23 +1488,29 @@ export default function MusafirConsultantPage() {
               </div>
             )}
 
-            {/* Conversation Panel with Top-Right Chat Header & Overflow Actions */}
+            {/* Conversation Panel with Collapsible Transcript Toggle */}
             <section
               aria-label="Conversation Transcript"
-              className="tc-card flex min-h-[260px] flex-1 flex-col overflow-hidden"
+              className={`tc-card flex flex-col overflow-hidden ${showTranscript ? "min-h-[240px] flex-1" : "shrink-0"}`}
             >
-              {/* Chat Header Bar: Replay & + New Chat live here instead of crowding the input bar */}
+              {/* Chat Header Bar: Replay, Transcript Toggle & + New Chat */}
               <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--tc-border)] bg-[var(--tc-surface)] px-5 py-3">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <h1 className="text-sm font-semibold text-[var(--tc-ink)]">Consultation</h1>
+                  <h1 className="text-sm font-semibold text-[var(--tc-ink)]">Live Transcript &amp; Briefings</h1>
                   <span className="tc-chip hidden border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--tc-ink-muted)] sm:inline-flex">
-                    {!statusInfo?.llm_provider || statusInfo.llm_provider.includes("deterministic")
-                      ? "Rule-based offline mode"
-                      : formatFriendlyProviderLabel("llm", statusInfo.llm_provider)}
+                    {liveState === "connected" ? "Gemini Live (Orus)" : "Grounded Assistant"}
                   </span>
                 </div>
 
                 <div className="relative flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTranscript((v) => !v)}
+                    className="tc-btn inline-flex h-[34px] items-center gap-1 border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] px-2.5 text-xs font-medium text-[var(--tc-ink-muted)] hover:text-[var(--tc-ink)]"
+                  >
+                    {showTranscript ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    <span className="hidden sm:inline">{showTranscript ? "Collapse" : "Show"}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleNewConversation()}
@@ -1440,12 +1592,13 @@ export default function MusafirConsultantPage() {
                 </div>
               </div>
 
-              {/* Scrollable Feed */}
+              {/* Scrollable Feed (optional/collapsible) */}
+              {showTranscript && (
               <div
                 aria-live="polite"
                 className="tc-scroll-contain flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6"
               >
-                {messages.length === 0 ? (
+                {[...messages, ...liveMessages].length === 0 ? (
                   <div className="my-auto flex flex-col items-center px-2 py-4 text-center">
                     <p className="text-base font-semibold tracking-tight text-[var(--tc-ink)]">
                       Ask Musafir about documents, discrepancies, customs, or shipments
@@ -1470,7 +1623,7 @@ export default function MusafirConsultantPage() {
                     </div>
                   </div>
                 ) : (
-                  messages.map((msg) => {
+                  [...messages, ...liveMessages].map((msg) => {
                     const isUser = msg.role === "user";
                     const cleanContent = sanitizeUserMessageText(msg.content);
                     const cleanUncertainty = sanitizeUserMessageText(msg.uncertainty_note);
@@ -1668,17 +1821,32 @@ export default function MusafirConsultantPage() {
                 )}
                 <div ref={transcriptEndRef} />
               </div>
+              )}
             </section>
 
-            {/* SIMPLIFIED COMPOSER BAR: Mic + Text Input + Send Only */}
+            {/* SIMPLIFIED COMPOSER BAR: Mic + Ask Docs Mode Pill + Text Input + Send */}
             <div className="tc-card shrink-0 p-2.5 sm:p-3">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   void sendTurn(undefined, "text");
                 }}
-                className="flex items-center gap-2.5"
+                className="flex items-center gap-2"
               >
+                <button
+                  type="button"
+                  onClick={() => setAskDocsMode((v) => !v)}
+                  aria-pressed={askDocsMode}
+                  title="Toggle grounded Ask Your Documents mode (cites document pages & discrepancies)"
+                  className={`tc-btn inline-flex h-[44px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                    askDocsMode
+                      ? "border-[var(--tc-teal)] bg-[var(--tc-teal-soft)] text-[var(--tc-teal)]"
+                      : "border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] text-[var(--tc-ink-muted)] hover:border-[var(--tc-teal)]"
+                  }`}
+                >
+                  <FileSearch className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Ask Docs</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleMicToggle}
@@ -1739,6 +1907,66 @@ export default function MusafirConsultantPage() {
       </div>
 
       <GeminiSettingsModal open={geminiModalOpen} onClose={() => setGeminiModalOpen(false)} />
+
+      {/* 9-Subsystem Real-Time Diagnostics Modal */}
+      {showDiagnosticsModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Musafir Real-Time Diagnostics"
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-[#0F1D33]/45 backdrop-blur-sm p-4"
+          onClick={() => setShowDiagnosticsModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[22px] border border-[var(--tc-border)] bg-white p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--tc-border)] pb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--tc-ink)]">Musafir Live Diagnostics</h2>
+                <p className="text-[11px] text-[var(--tc-ink-muted)] mt-0.5">
+                  Verified state for each voice, WebGL, SDK, and Gemini pipeline component
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDiagnosticsModal(false)}
+                aria-label="Close diagnostics"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--tc-ink-muted)] hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+              {Object.values(diagnostics).map((entry) => (
+                <div
+                  key={entry.key}
+                  className="flex items-start justify-between gap-3 rounded-xl border border-[var(--tc-border)] bg-[var(--tc-surface-subtle)] p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[var(--tc-ink)]">{entry.label}</p>
+                    <p className="text-[11px] text-[var(--tc-ink-muted)] mt-0.5 break-words">{entry.detail}</p>
+                  </div>
+                  <span
+                    className={`tc-chip shrink-0 border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      entry.state === "ok"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : entry.state === "error"
+                        ? "border-red-200 bg-red-50 text-red-700"
+                        : entry.state === "warning" || entry.state === "checking"
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-slate-200 bg-white text-slate-500"
+                    }`}
+                  >
+                    {entry.state}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

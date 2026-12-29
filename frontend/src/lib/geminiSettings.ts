@@ -1,4 +1,4 @@
-export type GeminiModelOption = "gemini-2.5-flash" | "gemini-2.5-pro";
+export type GeminiModelOption = "gemini-3.5-flash-lite" | "gemini-3-flash-preview";
 export type InsightLang = "en" | "hi" | "gu";
 
 const STORAGE_KEY_API = "tc_optional_gemini_key";
@@ -12,11 +12,14 @@ export interface GeminiUserConfig {
 
 export function loadGeminiConfig(): GeminiUserConfig {
   if (typeof window === "undefined") {
-    return { apiKey: "", model: "gemini-2.5-flash" };
+    return { apiKey: "", model: "gemini-3.5-flash-lite" };
   }
   const key = localStorage.getItem(STORAGE_KEY_API) || "";
   const rawModel = localStorage.getItem(STORAGE_KEY_MODEL);
-  const model: GeminiModelOption = rawModel === "gemini-2.5-pro" ? "gemini-2.5-pro" : "gemini-2.5-flash";
+  const model: GeminiModelOption =
+    rawModel === "gemini-3-flash-preview" || rawModel === "gemini-2.5-pro"
+      ? "gemini-3-flash-preview"
+      : "gemini-3.5-flash-lite";
   return { apiKey: key, model };
 }
 

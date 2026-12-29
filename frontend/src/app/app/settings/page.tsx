@@ -17,7 +17,7 @@ export default function SettingsPage() {
   });
 
   const [geminiKey, setGeminiKey] = useState("");
-  const [geminiModel, setGeminiModel] = useState<GeminiModelOption>("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState<GeminiModelOption>("gemini-3.5-flash-lite");
   const [geminiStatus, setGeminiStatus] = useState<string | null>(null);
 
   useEffect(() => {
@@ -180,8 +180,8 @@ export default function SettingsPage() {
                 onChange={(e) => setGeminiModel(e.target.value as GeminiModelOption)}
                 className={`${selectCls} w-full`}
               >
-                <option value="gemini-2.5-flash">gemini-2.5-flash (Low-Latency Trade Intel)</option>
-                <option value="gemini-2.5-pro">gemini-2.5-pro (Deep Policy &amp; Duty Analysis)</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Low-Latency Trade Intel)</option>
+                <option value="gemini-3-flash-preview">gemini-3-flash-preview (Deep Policy &amp; Duty Analysis)</option>
               </select>
             </div>
           </div>

@@ -310,7 +310,7 @@ async def synthesize_country_ai_summary(
     )
 
     llm_res = await _call_gemini_json(
-        model=settings.GEMINI_MODEL or "gemini-2.5-flash",
+        model=settings.GEMINI_MODEL or "gemini-3.5-flash-lite",
         system_prompt=sys_prompt,
         user_prompt=user_prompt,
         schema_cls=GroundedOverviewSummary,
@@ -374,13 +374,13 @@ async def generate_decision_report(
         "sources": detail_payload.get("sources_confidence", {}).get("sources"),
     }
     llm_res = await _call_gemini_json(
-        model="gemini-2.5-pro",
+        model=settings.GEMINI_MODEL or "gemini-3.5-flash-lite",
         system_prompt=sys_prompt,
         user_prompt=sanitize_prompt_fragment(json.dumps(compact, ensure_ascii=False))[:6500],
         schema_cls=GroundedDecisionReport,
     )
     if llm_res:
-        return {**llm_res.model_dump(), "provider": "gemini_pro (gemini-2.5-pro)"}
+        return {**llm_res.model_dump(), "provider": f"gemini ({settings.GEMINI_MODEL or 'gemini-3.5-flash-lite'})"}
 
     sc = detail_payload.get("score_bundle", {})
     tr = detail_payload.get("tariffs_rules", {})

@@ -13,7 +13,7 @@ interface GeminiSettingsModalProps {
 
 export function GeminiSettingsModal({ open, onClose, dark = false, onSaved }: GeminiSettingsModalProps) {
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState<GeminiModelOption>("gemini-2.5-flash");
+  const [model, setModel] = useState<GeminiModelOption>("gemini-3.5-flash-lite");
   const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
@@ -109,8 +109,8 @@ export function GeminiSettingsModal({ open, onClose, dark = false, onSaved }: Ge
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", sub: "Fast Q&A & Peeks" },
-                  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", sub: "Deep Regulatory Analysis" },
+                  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite", sub: "Fast Q&A & Peeks" },
+                  { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview", sub: "Deep Regulatory Analysis" },
                 ] as const
               ).map((m) => (
                 <button

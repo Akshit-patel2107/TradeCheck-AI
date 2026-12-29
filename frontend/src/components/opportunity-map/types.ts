@@ -144,7 +144,15 @@ export interface LandedCostResult {
   incoterm: "EXW" | "FOB" | "CIF" | "DDP";
   incoterm_handoff: string;
   cif_value_usd: number;
+  fob_value_usd?: number;
   import_duty_usd: number;
+  sws_amount_usd?: number;
+  trade_remedy_usd?: number;
+  mpf_usd?: number;
+  hmf_usd?: number;
+  taxable_customs_base_usd?: number;
+  tax_base_formula?: string;
+  total_border_charges_usd?: number;
   import_taxes_usd: number;
   total_landed_cost_usd: number;
   total_landed_cost_inr: number;
@@ -249,6 +257,49 @@ export interface CountryDetailPayload {
     verification_status: string;
     customs_disclaimer: string;
     source_id: string;
+    tariff_coverage_status?: string;
+    regulation_coverage_status?: string;
+    data_classification?: string;
+    vat_name?: string;
+    tax_base?: string;
+    sws_pct?: number;
+    mpf_pct?: number;
+    hmf_pct?: number;
+    source_authority?: string;
+    source_url?: string;
+    remedies?: {
+      remedy_type: string;
+      title: string;
+      rate_display: string;
+      status: string;
+      source_authority: string;
+      source_url: string;
+    }[];
+    agreements?: {
+      code: string;
+      name: string;
+      agreement_type: string;
+      status: string;
+      official_url: string;
+      coo_authority: string;
+      eligibility_warning: string;
+      applicable_rule_of_origin: {
+        criterion_type: string;
+        rvc_min_pct: number | null;
+        ctc_requirement: string;
+        product_specific_rule: string;
+        required_coo_form: string;
+        indicative_pref_rate_pct: number | null;
+      };
+    }[];
+    ntm_measures?: {
+      title: string;
+      summary: string;
+      mandatory_level: string;
+      authority_name: string;
+      authority_url: string;
+      estimated_lead_time_days?: number;
+    }[];
   };
   logistics?: {
     id: string;
@@ -322,6 +373,20 @@ export interface CountryDetailPayload {
       url: string;
     }[];
     missing_or_outdated: string[];
+    coverage_matrix?: {
+      overall_coverage_status: string;
+      tariff_coverage_status: string;
+      regulation_coverage_status: string;
+      stats_coverage_status: string;
+      data_classification: string;
+      source_freshness?: {
+        tariff_last_verified?: string;
+        stats_source?: string;
+        official_customs_portal?: string;
+      };
+    };
+    live_comtrade_status?: string;
+    live_uk_tariff_status?: string;
   };
   cached_at: string;
 }

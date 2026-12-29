@@ -2,10 +2,10 @@ import asyncio
 import base64
 import json
 import time
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.services.avatar_provider import (
 )
 from app.services.musafir_engine import run_musafir_turn, run_musafir_turn_async
 from app.services.musafir_structured import build_workspace_pulse
+from app.services.musafir_trade_expert import dispatch_musafir_trade_tool
 from app.services.voice_service import (
     LangCode,
     get_voice_status,
@@ -69,8 +70,141 @@ def musafir_avatar_status(ctx: OrgContext = Depends(get_org_context)):
 
 @router.post("/avatar/session")
 def musafir_avatar_session(ctx: OrgContext = Depends(get_org_context)):
-    """Creates a live digital-human WebRTC session if credentials exist; otherwise reports setup status honestly."""
+    """Creates a live digital-human WebRTC session or returns Stork Live SDK configuration."""
     return create_realtime_avatar_session()
+
+
+class GeminiLiveTokenRequest(BaseModel):
+    transaction_id: Optional[str] = None
+    preferred_language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
+
+
+@router.post("/gemini-live/token")
+def create_gemini_live_session_token(
+    payload: Optional[GeminiLiveTokenRequest] = Body(default=None),
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    """
+    Mints a short-lived Google Gemini Live ephemeral auth token on the server.
+    Never exposes permanent GEMINI_API_KEY to the browser.
+    """
+    req = payload or GeminiLiveTokenRequest()
+    pulse = build_workspace_pulse(db, ctx.organisation.id, req.transaction_id)
+    if not settings.GEMINI_API_KEY:
+        return {
+            "live_available": False,
+            "reason": "GEMINI_API_KEY is not configured on the backend server.",
+            "avatar_provider": settings.AVATAR_PROVIDER,
+            "stork_avatar": settings.STORK_DEFAULT_AVATAR,
+            "stork_site_key": settings.STORK_SITE_KEY or None,
+            "workspace_pulse": pulse,
+        }
+
+    try:
+        resp = httpx.post(
+            "https://generativelanguage.googleapis.com/v1alpha/auth_tokens",
+            headers={"x-goog-api-key": settings.GEMINI_API_KEY, "Content-Type": "application/json"},
+            json={"uses": 1},
+            timeout=12.0,
+        )
+        if resp.status_code != 200:
+            return {
+                "live_available": False,
+                "reason": f"Google Live token issuance returned HTTP {resp.status_code}.",
+                "avatar_provider": settings.AVATAR_PROVIDER,
+                "stork_avatar": settings.STORK_DEFAULT_AVATAR,
+                "stork_site_key": settings.STORK_SITE_KEY or None,
+                "workspace_pulse": pulse,
+            }
+        token_name = resp.json().get("name", "")
+        model = settings.GEMINI_LIVE_MODEL or "gemini-2.5-flash-native-audio-latest"
+        return {
+            "live_available": bool(token_name),
+            "ephemeral_token": token_name,
+            "ws_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained",
+            "model": f"models/{model}",
+            "voice_name": settings.GEMINI_LIVE_VOICE or "Orus",
+            "avatar_provider": settings.AVATAR_PROVIDER or "stork_live",
+            "stork_avatar": settings.STORK_DEFAULT_AVATAR or "b",
+            "stork_site_key": settings.STORK_SITE_KEY or None,
+            "preferred_language": req.preferred_language,
+            "workspace_pulse": pulse,
+        }
+    except Exception as exc:
+        return {
+            "live_available": False,
+            "reason": f"Could not reach Gemini Live auth endpoint ({type(exc).__name__}).",
+            "avatar_provider": settings.AVATAR_PROVIDER or "stork_live",
+            "stork_avatar": settings.STORK_DEFAULT_AVATAR or "a",
+            "stork_site_key": settings.STORK_SITE_KEY or None,
+            "workspace_pulse": pulse,
+        }
+
+
+class AskDocumentsRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+    transaction_id: Optional[str] = None
+    preferred_language: str = Field(default="auto", pattern="^(auto|en|hi|gu|hinglish|gujlish|mixed)$")
+
+
+class TradeToolRequest(BaseModel):
+    tool_name: str = Field(min_length=2, max_length=80)
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/trade-tool")
+async def musafir_trade_tool_endpoint(
+    payload: TradeToolRequest,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    """Executes Global Trade Intelligence Engine tools for Musafir Gemini Live audio or REST callers."""
+    return await dispatch_musafir_trade_tool(
+        payload.tool_name,
+        payload.args,
+        db=db,
+        org_id=ctx.organisation.id,
+    )
+
+
+@router.post("/ask-documents")
+def ask_your_documents(
+    payload: AskDocumentsRequest,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    """
+    Upgrade 5: Grounded 'Ask Your Documents' Q&A with explicit document + page citations.
+    """
+    from app.services.musafir_structured import retrieve_deep_document_context
+
+    deep_ctx = retrieve_deep_document_context(db, ctx.organisation.id, payload.transaction_id)
+    conv = MusafirConversation(
+        organisation_id=ctx.organisation.id,
+        user_id=ctx.user.id,
+        title=f"Ask Docs: {payload.question[:48]}",
+        preferred_language=payload.preferred_language,
+        context_transaction_id=payload.transaction_id,
+    )
+    db.add(conv)
+    db.flush()
+    reply = run_musafir_turn(
+        db=db,
+        ctx=ctx,
+        conv=conv,
+        user_text=f"[ASK DOCUMENTS] {payload.question}",
+        input_mode="text",
+        requested_lang=payload.preferred_language,
+    )
+    db.commit()
+    return {
+        "answer": reply.content,
+        "language": reply.language,
+        "citations": reply.citations or [],
+        "matched_documents_count": len(deep_ctx.get("documents", [])),
+        "provider_used": reply.provider_used,
+    }
 
 
 @router.get("/workspace-pulse")

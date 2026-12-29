@@ -18,10 +18,12 @@ ROLES = (
     "super_admin",
     "org_owner",
     "org_admin",
+    "export_manager",
     "compliance_manager",
     "finance_manager",
     "logistics_coordinator",
     "doc_executive",
+    "reviewer",
     "viewer",
 )
 
@@ -44,6 +46,11 @@ ROLE_PERMISSIONS: Dict[str, set[str]] = {
         "discrepancy:resolve", "report:generate",
         "finance:write", "logistics:write", "counterparty:write", "risk:write", "approval:decide", "musafir:use",
     },
+    "export_manager": {
+        "transaction:write", "transaction:read", "document:upload",
+        "field:correct", "verification:run", "discrepancy:resolve", "report:generate",
+        "finance:write", "logistics:write", "counterparty:write", "risk:write", "approval:decide", "musafir:use",
+    },
     "compliance_manager": {
         "transaction:write", "transaction:read", "document:upload",
         "field:correct", "verification:run", "discrepancy:resolve", "report:generate",
@@ -58,6 +65,9 @@ ROLE_PERMISSIONS: Dict[str, set[str]] = {
     "doc_executive": {
         "transaction:write", "transaction:read", "document:upload",
         "field:correct", "verification:run", "report:generate", "counterparty:write", "musafir:use",
+    },
+    "reviewer": {
+        "transaction:read", "discrepancy:resolve", "report:generate", "approval:decide", "musafir:use",
     },
     "viewer": {
         "transaction:read", "musafir:read",

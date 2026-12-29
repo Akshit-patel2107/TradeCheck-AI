@@ -1,11 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
+  ArchiveRestore,
   Bot,
+  CalendarClock,
   CheckCircle2,
   Download,
   Edit3,
@@ -17,11 +20,16 @@ import {
   Play,
   RefreshCw,
   Scale,
+  Send,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
 import { DocumentUploader } from "@/components/app/DocumentUploader";
 import { CopilotPanel } from "@/components/app/CopilotPanel";
+import { LCWorkspacePanel } from "@/components/transactions/LCWorkspacePanel";
+import { ComparisonDiffPanel } from "@/components/transactions/ComparisonDiffPanel";
+import { DeadlinesRiskPanel } from "@/components/transactions/DeadlinesRiskPanel";
+import { TradeCommunicationPanel } from "@/components/transactions/TradeCommunicationPanel";
 import { apiFetch, resolveBackendUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency, formatDate, severityBadgeClass, statusBadgeClass } from "@/lib/utils";
@@ -62,7 +70,17 @@ const CORRECTION_STATUSES = [
   "escalated",
 ];
 
-type TabKey = "documents" | "extraction" | "verification" | "lc" | "compliance" | "copilot" | "reports";
+type TabKey = "documents" | "extraction" | "verification" | "lc" | "deadlines" | "comms" | "compliance" | "copilot" | "reports";
+
+const REPORT_TYPES = [
+  { id: "verification_report", label: "Document Verification Summary" },
+  { id: "lc_feasibility", label: "LC Feasibility Report" },
+  { id: "pre_shipment_risk", label: "Pre-Shipment Risk Report" },
+  { id: "discrepancy_report", label: "Discrepancy Audit Report" },
+  { id: "shipment_readiness", label: "Shipment Readiness Report" },
+  { id: "final_review", label: "Comprehensive Final Review Pack" },
+  { id: "corrected_draft", label: "Internal Corrected Draft Sheet" },
+];
 
 interface DocItem {
   id: string;
@@ -121,6 +139,7 @@ interface FindingItem {
 export default function TransactionWorkspacePage() {
   const { id: txId } = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { activeOrg, user } = useAuth();
   const qc = useQueryClient();
   const canWrite = activeOrg?.role !== "viewer";
@@ -130,10 +149,20 @@ export default function TransactionWorkspacePage() {
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [renamingTx, setRenamingTx] = useState(false);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [reportType, setReportType] = useState("verification_report");
   const [verifying, setVerifying] = useState(false);
   const [generatingReport, setGeneratingReport] = useState(false);
   const [commentBody, setCommentBody] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const qTab = searchParams?.get("tab");
+    if (qTab && ["documents", "extraction", "verification", "lc", "deadlines", "comms", "compliance", "copilot", "reports"].includes(qTab)) {
+      setTab(qTab as TabKey);
+    }
+  }, [searchParams]);
 
   const { data: tx, isLoading: loadingTx, isError: txError, error: txErrObj } = useQuery<any>({
     queryKey: ["tx", txId],
@@ -189,6 +218,11 @@ export default function TransactionWorkspacePage() {
     await qc.invalidateQueries({ queryKey: ["doc-details", activeDocId] });
     await qc.invalidateQueries({ queryKey: ["tx-findings", txId] });
     await qc.invalidateQueries({ queryKey: ["tx-lc", txId] });
+    await qc.invalidateQueries({ queryKey: ["tx-lc-amendments", txId] });
+    await qc.invalidateQueries({ queryKey: ["tx-matrix", txId] });
+    await qc.invalidateQueries({ queryKey: ["tx-risk-score", txId] });
+    await qc.invalidateQueries({ queryKey: ["tx-deadlines", txId] });
+    await qc.invalidateQueries({ queryKey: ["tx-correction-drafts", txId] });
     await qc.invalidateQueries({ queryKey: ["tx-compliance", txId] });
   };
 
@@ -267,17 +301,46 @@ export default function TransactionWorkspacePage() {
     }
   };
 
-  const handleGenerateReport = async () => {
+  const handleGenerateReport = async (overrideType?: string) => {
     setGeneratingReport(true);
     setActionError(null);
     try {
-      await apiFetch(`/transactions/${txId}/reports`, { method: "POST" });
+      await apiFetch(`/transactions/${txId}/reports`, {
+        method: "POST",
+        body: JSON.stringify({ report_type: overrideType || reportType }),
+      });
       await qc.invalidateQueries({ queryKey: ["tx-reports", txId] });
       setTab("reports");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not generate compliance PDF.");
     } finally {
       setGeneratingReport(false);
+    }
+  };
+
+  const handleRenameTransaction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTitle.trim()) return;
+    setActionError(null);
+    try {
+      await apiFetch(`/transactions/${txId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: renameTitle.trim() }),
+      });
+      setRenamingTx(false);
+      await refreshAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not rename transaction.");
+    }
+  };
+
+  const handleToggleArchive = async () => {
+    setActionError(null);
+    try {
+      await apiFetch(`/transactions/${txId}/${tx.is_archived ? "reopen" : "archive"}`, { method: "POST" });
+      await refreshAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update archive status.");
     }
   };
 
@@ -356,8 +419,41 @@ export default function TransactionWorkspacePage() {
               <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold uppercase ${severityBadgeClass(tx.risk_level)}`}>
                 RISK: {tx.risk_level}
               </span>
+              {tx.is_archived && (
+                <span className="px-2.5 py-0.5 rounded-md border border-slate-300 bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                  ARCHIVED
+                </span>
+              )}
             </div>
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900 mt-2">{tx.title}</h1>
+            {renamingTx ? (
+              <form onSubmit={handleRenameTransaction} className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  value={renameTitle}
+                  onChange={(e) => setRenameTitle(e.target.value)}
+                  className={`${inputCls} text-sm w-72`}
+                  required
+                />
+                <button type="submit" className={accentBtnCls}>Save Title</button>
+                <button type="button" onClick={() => setRenamingTx(false)} className={secondaryBtnCls}>Cancel</button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-2 mt-2">
+                <h1 className="text-xl font-semibold tracking-tight text-slate-900">{tx.title}</h1>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameTitle(tx.title);
+                      setRenamingTx(true);
+                    }}
+                    title="Rename shipment"
+                    className="p-1 text-slate-400 hover:text-slate-800"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
             <p className="text-xs text-slate-500 mt-1">
               {tx.seller_name} → {tx.buyer_name} · {tx.origin_country} to {tx.destination_country} ·{" "}
               <span className="font-mono">{tx.incoterms || "—"}</span> ·{" "}
@@ -382,12 +478,22 @@ export default function TransactionWorkspacePage() {
             {canWrite && (
               <button
                 type="button"
-                onClick={handleGenerateReport}
+                onClick={() => void handleGenerateReport()}
                 disabled={generatingReport || docs.length === 0}
                 className={primaryBtnCls}
               >
                 <FileCheck2 className="w-3.5 h-3.5" />
                 {generatingReport ? "Generating PDF..." : "Generate PDF Report"}
+              </button>
+            )}
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => void handleToggleArchive()}
+                title={tx.is_archived ? "Reopen transaction" : "Archive transaction"}
+                className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 transition-colors"
+              >
+                {tx.is_archived ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
               </button>
             )}
             {canDeleteTx && (
@@ -411,8 +517,10 @@ export default function TransactionWorkspacePage() {
         {[
           { key: "documents", label: `Documents (${docs.length})`, icon: FileText },
           { key: "extraction", label: "Extraction & Evidence", icon: Edit3 },
-          { key: "verification", label: `Discrepancies (${findings.length})`, icon: ShieldAlert },
-          { key: "lc", label: "LC Intelligence", icon: Landmark },
+          { key: "verification", label: `Verification & Diff (${findings.length})`, icon: ShieldAlert },
+          { key: "lc", label: "LC & Amendments", icon: Landmark },
+          { key: "deadlines", label: "Risk & Deadlines", icon: CalendarClock },
+          { key: "comms", label: "Trade Comms", icon: Send },
           { key: "compliance", label: `India EXIM (${compliance.length})`, icon: Scale },
           { key: "copilot", label: "AI Copilot", icon: Bot },
           { key: "reports", label: `Reports & Team (${reports.length})`, icon: MessageSquare },
@@ -679,160 +787,38 @@ export default function TransactionWorkspacePage() {
         </div>
       )}
 
-      {/* TAB: VERIFICATION & DISCREPANCIES */}
+      {/* TAB: VERIFICATION, SIDE-BY-SIDE DIFF & CORRECTIONS */}
       {tab === "verification" && (
-        <div className="space-y-4">
-          {findings.length === 0 ? (
-            <SurfaceCard>
-              <EmptyState
-                icon={CheckCircle2}
-                title="No Discrepancies Flagged"
-                description="Upload documents and click Run Verification to evaluate cross-document, LC, and India EXIM rules."
-              />
-            </SurfaceCard>
-          ) : (
-            findings.map((fn) => (
-              <SurfaceCard key={fn.id}>
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className={`px-2.5 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${severityBadgeClass(fn.severity)}`}>
-                        {fn.severity}
-                      </span>
-                      <h3 className="text-sm font-semibold text-slate-900">{fn.title}</h3>
-                    </div>
-                    <span className="text-[11px] font-mono text-slate-500">{fn.rule_reference}</span>
-                  </div>
-
-                  <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
-                      <p className="text-[11px] font-medium text-slate-500">{fn.doc_a_name || "Document A"}</p>
-                      <p className="font-mono font-semibold text-slate-900 mt-1">{fn.doc_a_value || "—"}</p>
-                    </div>
-                    <div className="p-3 rounded-lg bg-red-50/70 border border-red-200/80">
-                      <p className="text-[11px] font-medium text-slate-600">{fn.doc_b_name || "Document B"}</p>
-                      <p className="font-mono font-semibold text-red-700 mt-1">{fn.doc_b_value || "—"}</p>
-                    </div>
-                  </div>
-
-                  <div className="grid md:grid-cols-3 gap-4 text-xs">
-                    <div>
-                      <p className="font-semibold text-slate-900">What &amp; Why Detected</p>
-                      <p className="text-slate-600 mt-1 leading-relaxed">{fn.reason}</p>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-slate-900">Operational Impact</p>
-                      <p className="text-slate-600 mt-1 leading-relaxed">{fn.why_it_matters}</p>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-slate-900">Recommended Next Action</p>
-                      <p className="text-teal-700 font-medium mt-1 leading-relaxed">{fn.recommended_action}</p>
-                      <p className="text-[11px] font-mono text-slate-500 mt-1">Evidence: {fn.evidence_location}</p>
-                    </div>
-                  </div>
-
-                  {fn.correction_task && (
-                    <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-900">Correction Owner:</span>
-                        <span className="text-slate-600">{fn.correction_task.owner_party}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-slate-500">Resolution Status:</span>
-                        <select
-                          value={fn.correction_task.status}
-                          disabled={!canWrite}
-                          onChange={(e) => void handleUpdateTask(fn.correction_task!.id, e.target.value)}
-                          className={`${selectCls} py-1 text-xs font-medium`}
-                        >
-                          {CORRECTION_STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {s.replace(/_/g, " ").toUpperCase()}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </SurfaceCard>
-            ))
-          )}
-        </div>
+        <ComparisonDiffPanel
+          transactionId={txId}
+          findings={findings}
+          docs={docs}
+          canWrite={canWrite}
+          onUpdateTaskStatus={handleUpdateTask}
+          onJumpToDoc={(docId) => {
+            setSelectedDocId(docId);
+            setTab("extraction");
+          }}
+          onGenerateCorrectedDraftPdf={() => handleGenerateReport("corrected_draft")}
+          onRefresh={refreshAll}
+        />
       )}
 
-      {/* TAB: LC INTELLIGENCE */}
+      {/* TAB: SMART LC INTELLIGENCE & AMENDMENTS */}
       {tab === "lc" && (
-        <SurfaceCard title="Letter of Credit Consistency Checklist">
-          {!lcData?.lc_record ? (
-            <EmptyState
-              icon={Landmark}
-              title="No Letter of Credit extracted"
-              description="Upload an LC PDF in the Documents tab and click Run Verification to populate LC Intelligence."
-            />
-          ) : (
-            <div className="space-y-5">
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-700">
-                <strong>Scope Notice:</strong> {lcData.lc_record.rule_standard_note}
-              </div>
-              <div className="grid sm:grid-cols-3 gap-4 text-xs">
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-                  <span className="text-slate-500">LC Number</span>
-                  <p className="mt-1 font-mono font-semibold text-slate-900">{lcData.lc_record.lc_number || "—"}</p>
-                </div>
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-                  <span className="text-slate-500">Issuing Bank</span>
-                  <p className="mt-1 font-semibold text-slate-900">{lcData.lc_record.issuing_bank || "—"}</p>
-                </div>
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-                  <span className="text-slate-500">Max Amount</span>
-                  <p className="mt-1 font-mono font-semibold text-slate-900">
-                    {lcData.lc_record.currency} {lcData.lc_record.max_amount || "—"}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-                  <span className="text-slate-500">Expiry Date</span>
-                  <p className="mt-1 font-mono font-semibold text-slate-900">{lcData.lc_record.expiry_date || "—"}</p>
-                </div>
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-                  <span className="text-slate-500">Latest Shipment</span>
-                  <p className="mt-1 font-mono font-semibold text-slate-900">
-                    {lcData.lc_record.latest_shipment_date || "—"}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3">
-                  <span className="text-slate-500">Presentation Period</span>
-                  <p className="mt-1 font-mono font-semibold text-slate-900">
-                    {lcData.lc_record.presentation_period_days
-                      ? `${lcData.lc_record.presentation_period_days} days`
-                      : "—"}
-                  </p>
-                </div>
-              </div>
-              <div className="space-y-2.5">
-                <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                  Explainable LC Checklist
-                </h3>
-                {(lcData.lc_record.checklist_results || []).map((chk: any) => (
-                  <div
-                    key={chk.check_id}
-                    className="p-3.5 rounded-lg border border-slate-200/80 flex items-start justify-between gap-4 text-xs"
-                  >
-                    <div>
-                      <p className="font-semibold text-slate-900">{chk.title}</p>
-                      <p className="text-slate-600 mt-0.5">{chk.detail}</p>
-                      <p className="text-[10px] font-mono text-slate-500 mt-1">{chk.category_reference}</p>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase shrink-0 ${statusBadgeClass(chk.status)}`}>
-                      {chk.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </SurfaceCard>
+        <LCWorkspacePanel
+          transactionId={txId}
+          lcRecord={lcData?.lc_record || null}
+          canWrite={canWrite}
+          onRefresh={refreshAll}
+        />
       )}
+
+      {/* TAB: RISK SCORE & DEADLINE INTELLIGENCE */}
+      {tab === "deadlines" && <DeadlinesRiskPanel transactionId={txId} canWrite={canWrite} />}
+
+      {/* TAB: TRADE COMMUNICATION CENTRE */}
+      {tab === "comms" && <TradeCommunicationPanel defaultTransactionId={txId} />}
 
       {/* TAB: INDIA EXIM COMPLIANCE */}
       {tab === "compliance" && (
@@ -878,31 +864,47 @@ export default function TransactionWorkspacePage() {
       {tab === "reports" && (
         <div className="grid lg:grid-cols-2 gap-5">
           <SurfaceCard
-            title="PDF Verification Reports"
+            title="Reporting Centre (6 PDF Report Types)"
             action={
               canWrite && (
-                <button
-                  type="button"
-                  onClick={handleGenerateReport}
-                  disabled={generatingReport}
-                  className={accentBtnCls}
-                >
-                  {generatingReport ? "Generating..." : "New PDF Report"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={reportType}
+                    onChange={(e) => setReportType(e.target.value)}
+                    className={`${selectCls} text-xs`}
+                  >
+                    {REPORT_TYPES.map((rt) => (
+                      <option key={rt.id} value={rt.id}>{rt.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateReport()}
+                    disabled={generatingReport}
+                    className={accentBtnCls}
+                  >
+                    {generatingReport ? "Generating..." : "Generate PDF"}
+                  </button>
+                </div>
               )
             }
           >
             <div className="space-y-2.5">
               {reports.length === 0 ? (
-                <p className="text-xs text-slate-500">No reports generated yet.</p>
+                <p className="text-xs text-slate-500">No reports generated yet. Select a report type above and click Generate PDF.</p>
               ) : (
                 reports.map((r: any) => (
                   <div
                     key={r.id}
-                    className="p-3.5 rounded-lg border border-slate-200/80 flex items-center justify-between text-xs"
+                    className="p-3.5 rounded-lg border border-slate-200/80 flex items-center justify-between gap-3 text-xs"
                   >
                     <div>
-                      <p className="font-mono font-semibold text-slate-900">{r.audit_reference}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-mono font-semibold text-slate-900">{r.audit_reference}</p>
+                        <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold">
+                          {(r.summary_payload?.report_title || r.report_type || "verification_report").replace(/_/g, " ")}
+                        </span>
+                      </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         {formatDate(r.created_at)} · Status: {r.overall_status}
                       </p>

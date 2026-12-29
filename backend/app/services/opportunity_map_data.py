@@ -11,6 +11,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import Counterparty, ProductCatalog
+from app.services.global_trade_catalog import (
+    EXPANDED_COUNTRY_PROFILES,
+    EXPANDED_NUM_ID_TO_ISO3,
+    GLOBAL_PRODUCTS_CATALOG,
+    resolve_hs_or_clarify,
+)
+from app.services.tariff_fta_engine import compute_customs_landed_cost_matrix
 
 settings = get_settings()
 
@@ -787,6 +794,41 @@ NUM_ID_TO_ISO3.update({
     "804": "UKR", "376": "ISR", "400": "JOR", "634": "QAT", "414": "KWT", "512": "OMN",
 })
 
+# Merge all 28+ expanded global customs territories & sector-A..J products cleanly
+for _iso3, _ext_prof in EXPANDED_COUNTRY_PROFILES.items():
+    COUNTRY_PROFILES[_iso3] = _ext_prof
+NUM_ID_TO_ISO3.update(EXPANDED_NUM_ID_TO_ISO3)
+
+_existing_pids = {p["id"] for p in PRODUCTS_CATALOG_BENCHMARKS}
+for _gp in GLOBAL_PRODUCTS_CATALOG:
+    if _gp["id"] in _existing_pids:
+        for _bp in PRODUCTS_CATALOG_BENCHMARKS:
+            if _bp["id"] == _gp["id"]:
+                _bp.setdefault("sector_code", _gp["sector_code"])
+                _bp.setdefault("sector_name", _gp["sector_name"])
+                _bp.setdefault("subsector", _gp["subsector"])
+                _bp.setdefault("hs8_india", _gp.get("hs8_india"))
+                _bp["name"] = _gp["name"]
+                _bp["hs_code"] = _gp["hs_code"]
+                break
+    else:
+        PRODUCTS_CATALOG_BENCHMARKS.append({
+            "id": _gp["id"],
+            "name": _gp["name"],
+            "hs_code": _gp["hs_code"],
+            "hs8_india": _gp.get("hs8_india"),
+            "sector_code": _gp["sector_code"],
+            "sector_name": _gp["sector_name"],
+            "subsector": _gp["subsector"],
+            "category": _gp["category"],
+            "unit": _gp["unit"],
+            "base_unit_price_usd": _gp["base_unit_price_usd"],
+            "global_demand_multiplier": 1.05,
+            "india_export_advantage": _gp.get("india_export_advantage", ""),
+            "demand_drivers": _gp.get("demand_drivers", []),
+            "adjacent_products": _gp.get("adjacent_products", []),
+        })
+
 
 def compute_haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     r = 6371.0
@@ -807,8 +849,7 @@ def resolve_product(product_query: Optional[str], db: Optional[Session] = None, 
             .first()
         )
         if cat_item:
-            # Match to closest benchmark by HS chapter prefix or keywords
-            hs = cat_item.hs_code_candidate or "73072100"
+            hs = cat_item.hs_code_candidate or "730721"
             base = next((b for b in PRODUCTS_CATALOG_BENCHMARKS if b["hs_code"][:2] == hs[:2]), PRODUCTS_CATALOG_BENCHMARKS[0])
             return {
                 **base,
@@ -816,23 +857,17 @@ def resolve_product(product_query: Optional[str], db: Optional[Session] = None, 
                 "name": cat_item.name,
                 "hs_code": hs,
                 "workspace_product": True,
+                "needs_clarification": False,
+                "clarification_questions": [],
+                "candidate_hs_codes": [],
             }
 
-    q_lower = q.lower()
-    for p in PRODUCTS_CATALOG_BENCHMARKS:
-        if p["id"] == q_lower or p["hs_code"] == q or q_lower in p["name"].lower() or q_lower in p["category"].lower():
-            return {**p, "workspace_product": False}
-    if q:
-        return {
-            **PRODUCTS_CATALOG_BENCHMARKS[0],
-            "id": q_lower.replace(" ", "-")[:40],
-            "name": q,
-            "hs_code": q if q.isdigit() else "UNVERIFIED-HS",
-            "global_demand_multiplier": 0.92,
-            "confidence_penalty": 12,
-            "workspace_product": False,
-        }
-    return {**PRODUCTS_CATALOG_BENCHMARKS[0], "workspace_product": False}
+    resolved = resolve_hs_or_clarify(q or "steel-flanges")
+    return {
+        **resolved,
+        "global_demand_multiplier": 1.08,
+        "workspace_product": False,
+    }
 
 
 def resolve_origin(origin_code: Optional[str]) -> Dict[str, Any]:
@@ -1135,47 +1170,34 @@ def compute_landed_cost_breakdown(
     fx_rate_inr: float,
     incoterm: str = "CIF",
     volume_units: float = 1.0,
+    sws_pct: float = 0.0,
+    antidumping_pct: float = 0.0,
+    mpf_pct: float = 0.0,
+    hmf_pct: float = 0.0,
+    excise_usd: float = 0.0,
+    tax_base_mode: str = "cif_plus_duty",
 ) -> Dict[str, Any]:
-    """Deterministic landed cost, margin, break-even, and Incoterm responsibility calculator."""
-    cif_value = max(
-        0.0,
-        purchase_price_usd + packaging_usd + inland_transport_usd + export_docs_usd + export_clearance_usd + freight_usd + insurance_usd,
+    """Deterministic destination-aware landed cost, cascading customs valuation, margin, and break-even engine."""
+    return compute_customs_landed_cost_matrix(
+        purchase_price_usd=purchase_price_usd,
+        packaging_usd=packaging_usd,
+        inland_transport_usd=inland_transport_usd,
+        export_docs_usd=export_docs_usd,
+        export_clearance_usd=export_clearance_usd,
+        freight_usd=freight_usd,
+        insurance_usd=insurance_usd,
+        duty_pct=duty_pct,
+        tax_pct=tax_pct,
+        warehousing_usd=warehousing_usd,
+        destination_transport_usd=destination_transport_usd,
+        selling_price_usd=selling_price_usd,
+        fx_rate_inr=fx_rate_inr,
+        incoterm=incoterm,
+        volume_units=volume_units,
+        sws_pct=sws_pct,
+        antidumping_pct=antidumping_pct,
+        mpf_pct=mpf_pct,
+        hmf_pct=hmf_pct,
+        excise_usd=excise_usd,
+        tax_base_mode=tax_base_mode,
     )
-    duty_amount = round(cif_value * (max(0.0, duty_pct) / 100.0), 2)
-    tax_base = cif_value + duty_amount
-    tax_amount = round(tax_base * (max(0.0, tax_pct) / 100.0), 2)
-    total_landed = round(cif_value + duty_amount + tax_amount + warehousing_usd + destination_transport_usd, 2)
-    gross_profit = round(selling_price_usd - total_landed, 2)
-    margin_pct = round((gross_profit / selling_price_usd) * 100.0, 2) if selling_price_usd > 0 else 0.0
-    break_even_per_unit = round(total_landed / max(1.0, volume_units), 2)
-
-    risk_flag = (
-        "CRITICAL — Negative Margin" if gross_profit < 0
-        else "WARNING — Thin Margin (<10%)" if margin_pct < 10.0
-        else "HEALTHY — Viable Margin"
-    )
-
-    handoff = {
-        "EXW": "Seller makes goods available at factory gate; buyer bears all export, freight, duty, and import risks.",
-        "FOB": "Seller clears export and loads onto vessel at origin port; buyer bears ocean freight, insurance, and destination import.",
-        "CIF": "Seller covers cost, marine insurance, and ocean freight to destination port; buyer clears import duty & last-mile.",
-        "DDP": "Seller delivers cleared for import at buyer destination including duty/taxes (highest seller compliance responsibility).",
-    }.get(incoterm.upper(), "Verify ICC Incoterms 2020 clause in Sales Contract and LC.")
-
-    return {
-        "incoterm": incoterm.upper(),
-        "incoterm_handoff": handoff,
-        "cif_value_usd": round(cif_value, 2),
-        "import_duty_usd": duty_amount,
-        "import_taxes_usd": tax_amount,
-        "total_landed_cost_usd": total_landed,
-        "total_landed_cost_inr": round(total_landed * fx_rate_inr, 2),
-        "selling_price_usd": round(selling_price_usd, 2),
-        "gross_profit_usd": gross_profit,
-        "profit_margin_pct": margin_pct,
-        "break_even_price_usd": break_even_per_unit,
-        "fx_rate_inr": fx_rate_inr,
-        "risk_flag": risk_flag,
-        "cost_basis": "estimate",
-        "disclaimer": "Calculated trade estimate using current inputs & indicative duty/freight assumptions. Confirm final customs assessment and carrier quote prior to binding quotes.",
-    }

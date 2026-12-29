@@ -125,6 +125,8 @@ class Transaction(Base):
     risk_level: Mapped[str] = mapped_column(String(24), default="UNVERIFIED", nullable=False)
     assigned_to: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    archived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -297,6 +299,7 @@ class DiscrepancyFinding(Base):
     transaction_id: Mapped[str] = mapped_column(String(36), ForeignKey("transactions.id", ondelete="CASCADE"), index=True, nullable=False)
     verification_job_id: Mapped[str] = mapped_column(String(36), ForeignKey("verification_jobs.id", ondelete="CASCADE"), index=True, nullable=False)
     rule_version_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("rule_versions.id", ondelete="SET NULL"), nullable=True)
+    discrepancy_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     category: Mapped[str] = mapped_column(String(64), nullable=False)
     severity: Mapped[str] = mapped_column(String(24), nullable=False)  # CRITICAL | HIGH | MEDIUM | LOW | UNVERIFIED
     match_status: Mapped[str] = mapped_column(String(32), nullable=False)  # exact_match | acceptable_variation | potential_mismatch | confirmed_mismatch | unable_to_verify
@@ -350,9 +353,11 @@ class LCRecord(Base):
     document_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
     lc_number: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     issuing_bank: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    advising_bank: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     applicant: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     beneficiary: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     expiry_date: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    expiry_place: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     latest_shipment_date: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     presentation_period_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     currency: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
@@ -364,7 +369,13 @@ class LCRecord(Base):
     port_of_discharge: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     goods_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     required_documents: Mapped[Optional[List[str]]] = mapped_column(JSONType, nullable=True)
+    required_certificates: Mapped[Optional[List[str]]] = mapped_column(JSONType, nullable=True)
+    shipping_conditions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    insurance_requirements: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    special_conditions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    applicable_rules: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     checklist_results: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONType, nullable=True)
+    feasibility_findings: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONType, nullable=True)
     rule_standard_note: Mapped[str] = mapped_column(
         Text,
         default="General LC document consistency checks mapped to publicly referenced UCP 600 / ISBP 821 check categories. Does not constitute official ICC certification.",
@@ -877,3 +888,106 @@ class MusafirMessage(Base):
     pending_approval_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("approval_requests.id", ondelete="SET NULL"), nullable=True)
     provider_used: Mapped[str] = mapped_column(String(48), default="deterministic_tools", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class LCAmendmentDraft(Base):
+    __tablename__ = "lc_amendment_drafts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=gen_uuid)
+    organisation_id: Mapped[str] = mapped_column(String(36), ForeignKey("organisations.id", ondelete="CASCADE"), index=True, nullable=False)
+    transaction_id: Mapped[str] = mapped_column(String(36), ForeignKey("transactions.id", ondelete="CASCADE"), index=True, nullable=False)
+    lc_record_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("lc_records.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    discrepancy_source: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    proposed_wording: Mapped[str] = mapped_column(Text, nullable=False)
+    alternative_wording: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    amendment_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    business_justification: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    buyer_communication: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="draft", nullable=False)  # draft | approved | exported | rejected
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ShipmentDeadline(Base):
+    __tablename__ = "shipment_deadlines"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=gen_uuid)
+    organisation_id: Mapped[str] = mapped_column(String(36), ForeignKey("organisations.id", ondelete="CASCADE"), index=True, nullable=False)
+    transaction_id: Mapped[str] = mapped_column(String(36), ForeignKey("transactions.id", ondelete="CASCADE"), index=True, nullable=False)
+    deadline_type: Mapped[str] = mapped_column(String(48), nullable=False)  # latest_shipment | lc_expiry | presentation | cargo_readiness | inspection | certificate_prep | customs_cutoff | custom
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    due_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    calculated_from_lc: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    requires_confirmation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    confirmation_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    confirmed_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminder_days_before: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="upcoming", nullable=False)  # upcoming | due_soon | overdue | completed
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class CommunicationTemplate(Base):
+    __tablename__ = "communication_templates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=gen_uuid)
+    organisation_id: Mapped[str] = mapped_column(String(36), ForeignKey("organisations.id", ondelete="CASCADE"), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    template_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    recipient_role: Mapped[str] = mapped_column(String(48), nullable=False)
+    tone: Mapped[str] = mapped_column(String(24), default="formal", nullable=False)
+    subject_template: Mapped[str] = mapped_column(String(255), nullable=False)
+    body_template: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CommunicationLog(Base):
+    __tablename__ = "communication_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=gen_uuid)
+    organisation_id: Mapped[str] = mapped_column(String(36), ForeignKey("organisations.id", ondelete="CASCADE"), index=True, nullable=False)
+    transaction_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("transactions.id", ondelete="CASCADE"), index=True, nullable=True)
+    template_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    recipient_role: Mapped[str] = mapped_column(String(48), nullable=False)
+    recipient_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    recipient_contact: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    channel: Mapped[str] = mapped_column(String(32), default="email", nullable=False)  # email | whatsapp_copy | internal_draft
+    tone: Mapped[str] = mapped_column(String(24), default="formal", nullable=False)
+    language: Mapped[str] = mapped_column(String(16), default="en", nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    translated_subject: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    translated_body: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="draft", nullable=False)
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CorrectionDraft(Base):
+    __tablename__ = "correction_drafts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=gen_uuid)
+    organisation_id: Mapped[str] = mapped_column(String(36), ForeignKey("organisations.id", ondelete="CASCADE"), index=True, nullable=False)
+    transaction_id: Mapped[str] = mapped_column(String(36), ForeignKey("transactions.id", ondelete="CASCADE"), index=True, nullable=False)
+    document_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
+    finding_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("discrepancy_findings.id", ondelete="SET NULL"), nullable=True)
+    field_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    field_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    original_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    expected_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    suggested_value: Mapped[str] = mapped_column(Text, nullable=False)
+    edited_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)  # pending | approved | rejected | applied_to_draft
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)

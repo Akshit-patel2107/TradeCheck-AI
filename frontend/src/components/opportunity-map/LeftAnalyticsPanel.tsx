@@ -77,7 +77,7 @@ export function LeftAnalyticsPanel({
 
   if (!open) {
     return (
-      <div className="pointer-events-none hidden lg:flex fixed top-[108px] left-3 z-20">
+      <div className="pointer-events-none hidden lg:flex fixed top-[168px] 2xl:top-[116px] left-3 z-20">
         <button
           type="button"
           onClick={onToggleOpen}
@@ -100,7 +100,7 @@ export function LeftAnalyticsPanel({
   return (
     <aside
       aria-label="Opportunity KPIs and Top Ranked Markets"
-      className="pointer-events-none hidden lg:flex fixed top-[108px] bottom-[108px] left-3 w-[288px] shrink-0 flex-col z-20 transition-all duration-300"
+      className="pointer-events-none hidden lg:flex fixed top-[168px] 2xl:top-[116px] bottom-[96px] left-3 w-[288px] shrink-0 flex-col z-20 transition-all duration-300"
     >
       {/* Floating Frosted Market Pulse Card */}
       <div

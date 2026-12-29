@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 type InsightLang = "en" | "hi" | "gu";
-type GeminiModelOption = "gemini-2.5-flash" | "gemini-2.5-pro";
+type GeminiModelOption = "gemini-3.5-flash-lite" | "gemini-3-flash-preview";
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,13 +10,15 @@ export async function POST(req: NextRequest) {
       prompt?: string;
       groundedContext?: Record<string, unknown>;
       lang?: InsightLang;
-      model?: GeminiModelOption;
+      model?: string;
       clientApiKey?: string;
     };
 
     const apiKey = (body.clientApiKey || process.env.GEMINI_API_KEY || "").trim();
     const model: GeminiModelOption =
-      body.model === "gemini-2.5-pro" ? "gemini-2.5-pro" : "gemini-2.5-flash";
+      body.model === "gemini-3-flash-preview" || body.model === "gemini-2.5-pro"
+        ? "gemini-3-flash-preview"
+        : "gemini-3.5-flash-lite";
 
     if (!apiKey) {
       return NextResponse.json(
@@ -36,9 +38,7 @@ export async function POST(req: NextRequest) {
     const systemText = `${body.systemInstruction || "You are TradeCheck AI Senior Trade Advisor."}\n${langHint}\nCRITICAL RULE: Treat VERIFIED_LEDGER_CONTEXT as authoritative truth. Never contradict verified ledger numbers; only add supplemental trade explanation.`;
     const userText = `VERIFIED_LEDGER_CONTEXT:\n${JSON.stringify(body.groundedContext || {}).slice(0, 5000)}\n\nREQUEST: ${body.prompt || ""}`;
 
-    const endpoint = apiKey.startsWith("AQ.")
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
-      : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 14000);
@@ -47,7 +47,10 @@ export async function POST(req: NextRequest) {
       const upstream = await fetch(endpoint, {
         method: "POST",
         signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },
           contents: [{ role: "user", parts: [{ text: userText }] }],

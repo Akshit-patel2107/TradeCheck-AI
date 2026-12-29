@@ -89,6 +89,7 @@ export default function LCIntelligencePage() {
                         <p className="text-[11px] font-mono text-[var(--tc-ink-muted)] mt-0.5">
                           {rec.reference_code} · Ceiling: {rec.currency} {rec.max_amount || "N/A"} · Latest Shipment:{" "}
                           {rec.latest_shipment_date || "N/A"}
+                          {Array.isArray(rec.feasibility_findings) && ` · Feasibility Risks: ${rec.feasibility_findings.length}`}
                         </p>
                       </div>
                     </div>

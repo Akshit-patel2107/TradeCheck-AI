@@ -38,6 +38,8 @@ def _serialize_tx(db: Session, tx: Transaction) -> dict:
         "risk_level": tx.risk_level,
         "assigned_to": tx.assigned_to,
         "is_demo": tx.is_demo,
+        "is_archived": tx.is_archived,
+        "archived_at": tx.archived_at,
         "document_count": doc_count,
         "open_discrepancies": open_disc,
         "created_at": tx.created_at,
@@ -49,6 +51,7 @@ def _serialize_tx(db: Session, tx: Transaction) -> dict:
 def list_transactions(
     search: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None),
+    include_archived: bool = Query(default=False),
     date_from: Optional[str] = Query(default=None),
     date_to: Optional[str] = Query(default=None),
     sort_by: str = Query(default="updated_at"),
@@ -60,6 +63,8 @@ def list_transactions(
         Transaction.organisation_id == ctx.organisation.id,
         Transaction.deleted_at.is_(None),
     )
+    if not include_archived:
+        q = q.filter(Transaction.is_archived.is_(False))
     if search:
         like = f"%{search.strip()}%"
         q = q.filter(
@@ -187,6 +192,48 @@ def update_transaction(
     for k, v in updates.items():
         setattr(tx, k, v)
     record_audit_log(db, organisation_id=ctx.organisation.id, user_id=ctx.user.id, action="transaction.updated", resource_type="transaction", resource_id=tx.id)
+    db.commit()
+    db.refresh(tx)
+    return _serialize_tx(db, tx)
+
+
+@router.post("/{tx_id}/archive")
+def archive_transaction(
+    tx_id: str,
+    ctx: OrgContext = Depends(require_permission("transaction:write")),
+    db: Session = Depends(get_db),
+):
+    tx = (
+        db.query(Transaction)
+        .filter(Transaction.id == tx_id, Transaction.organisation_id == ctx.organisation.id, Transaction.deleted_at.is_(None))
+        .first()
+    )
+    if not tx:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found.")
+    tx.is_archived = True
+    tx.archived_at = datetime.now(timezone.utc)
+    record_audit_log(db, organisation_id=ctx.organisation.id, user_id=ctx.user.id, action="transaction.archived", resource_type="transaction", resource_id=tx.id)
+    db.commit()
+    db.refresh(tx)
+    return _serialize_tx(db, tx)
+
+
+@router.post("/{tx_id}/reopen")
+def reopen_transaction(
+    tx_id: str,
+    ctx: OrgContext = Depends(require_permission("transaction:write")),
+    db: Session = Depends(get_db),
+):
+    tx = (
+        db.query(Transaction)
+        .filter(Transaction.id == tx_id, Transaction.organisation_id == ctx.organisation.id, Transaction.deleted_at.is_(None))
+        .first()
+    )
+    if not tx:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found.")
+    tx.is_archived = False
+    tx.archived_at = None
+    record_audit_log(db, organisation_id=ctx.organisation.id, user_id=ctx.user.id, action="transaction.reopened", resource_type="transaction", resource_id=tx.id)
     db.commit()
     db.refresh(tx)
     return _serialize_tx(db, tx)

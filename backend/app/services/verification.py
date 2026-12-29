@@ -7,10 +7,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app.models import (
+    CorrectionDraft,
     CorrectionTask,
     DiscrepancyFinding,
     Document,
     ExtractedField,
+    LCRecord,
     Organisation,
     RuleVersion,
     Transaction,
@@ -18,6 +20,7 @@ from app.models import (
     VerificationRule,
 )
 from app.services.compliance_engine import evaluate_india_exim_compliance
+from app.services.deadline_engine import sync_transaction_deadlines
 from app.services.lc_engine import evaluate_lc_intelligence
 
 
@@ -111,8 +114,12 @@ def _rule_version_id(db: Session, rule_code: str) -> Optional[str]:
 def run_transaction_verification(db: Session, tx: Transaction, org: Organisation, user_id: Optional[str] = None) -> VerificationJob:
     start = time.perf_counter()
 
-    # Clear prior findings/tasks for a clean re-verification snapshot
+    # Clear prior findings/tasks & pending auto-generated correction drafts for a clean snapshot
     db.query(CorrectionTask).filter(CorrectionTask.transaction_id == tx.id).delete()
+    db.query(CorrectionDraft).filter(
+        CorrectionDraft.transaction_id == tx.id,
+        CorrectionDraft.status == "pending",
+    ).delete()
     db.query(DiscrepancyFinding).filter(DiscrepancyFinding.transaction_id == tx.id).delete()
 
     job = VerificationJob(
@@ -161,11 +168,13 @@ def run_transaction_verification(db: Session, tx: Transaction, org: Organisation
         rule_reference: str,
         owner_party: str,
     ):
+        code = f"TC-DISC-{len(findings) + 1:03d}"
         f = DiscrepancyFinding(
             organisation_id=tx.organisation_id,
             transaction_id=tx.id,
             verification_job_id=job.id,
             rule_version_id=_rule_version_id(db, rule_code),
+            discrepancy_code=code,
             category=category,
             severity=severity,
             match_status=match_status,
@@ -204,6 +213,23 @@ def run_transaction_verification(db: Session, tx: Transaction, org: Organisation
                 ],
             )
             db.add(task)
+            if doc_b_val and (doc_a or doc_b):
+                target_doc = doc_b or doc_a
+                draft = CorrectionDraft(
+                    organisation_id=tx.organisation_id,
+                    transaction_id=tx.id,
+                    document_id=target_doc.id if target_doc else None,
+                    finding_id=f.id,
+                    field_key=re.sub(r"[^a-z0-9_]", "_", field_name.lower())[:60],
+                    field_label=field_name,
+                    original_value=doc_b_val if doc_b else doc_a_val,
+                    expected_value=doc_a_val or doc_b_val,
+                    suggested_value=doc_a_val or recommended_action,
+                    edited_value=doc_a_val or recommended_action,
+                    explanation=f"{reason} Recommended: {recommended_action}",
+                    status="pending",
+                )
+                db.add(draft)
 
     # Pairwise cross-document comparison specification
     COMPARISONS = [
@@ -232,6 +258,23 @@ def run_transaction_verification(db: Session, tx: Transaction, org: Organisation
             ("port_of_loading", "Port of Loading", "HIGH", "IN-ICEGATE-SB-003", "Customs port code mismatch invalidates export manifest linkage.", "Verify Indian port code on Shipping Bill against Commercial Invoice.", "Customs Broker"),
             ("exporter_iec", "Exporter IEC", "HIGH", "IN-DGFT-IEC-001", "IEC discrepancy prevents DGFT/ICEGATE shipping bill validation.", "Confirm 10-character IEC matches across customs filing and invoice.", "Compliance Manager"),
             ("hs_code", "ITC-HS Tariff Code", "HIGH", "IN-CBIC-HS-002", "HS tariff mismatch between Shipping Bill and Commercial Invoice causes drawback/duty disputes.", "Verify 8-digit ITC-HS classification across both documents.", "Customs Broker"),
+        ]),
+        ("Commercial Invoice", "Certificate of Origin", [
+            ("exporter_name", "Exporter / Shipper Name", "HIGH", "XDOC-PARTY-004", "Certificate of Origin exporter entity mismatch triggers preferential tariff denial at destination customs.", "Request Chamber of Commerce re-issuance matching Commercial Invoice exporter name.", "Export Documentation Executive"),
+            ("importer_name", "Consignee / Buyer", "HIGH", "XDOC-PARTY-004", "Consignee divergence on Certificate of Origin causes customs clearance delays.", "Align consignee name with Commercial Invoice and Buyer details.", "Export Documentation Executive"),
+            ("hs_code", "HS Code", "CRITICAL", "IN-CBIC-HS-002", "Origin certificate HS tariff divergence invalidates FTA/preferential duty exemption.", "Reconcile HS tariff heading between Commercial Invoice and Certificate of Origin.", "Compliance Manager"),
+            ("quantity", "Quantity", "HIGH", "XDOC-QTY-001", "Quantity discrepancy on Certificate of Origin triggers destination customs inspection.", "Ensure Certificate of Origin reflects exact invoiced quantity.", "Export Documentation Executive"),
+            ("port_of_loading", "Port of Loading", "MEDIUM", "XDOC-PORT-003", "Origin certificate port routing differs from Invoice.", "Align port of loading across Invoice and Certificate of Origin.", "Export Documentation Executive"),
+        ]),
+        ("Commercial Invoice", "Insurance Certificate", [
+            ("currency", "Insured Currency", "CRITICAL", "XDOC-VAL-002", "UCP 600 Art. 28(f) requires insurance currency to match the LC / Commercial Invoice currency.", "Endorse Insurance Certificate to match Invoice/LC currency.", "Finance & Insurance Coordinator"),
+            ("port_of_discharge", "Insured Destination Port", "HIGH", "XDOC-PORT-003", "Insurance transit coverage must cover at least the invoiced port of discharge.", "Request insurance endorsement covering exact destination port.", "Finance & Insurance Coordinator"),
+            ("exporter_name", "Assured / Shipper", "MEDIUM", "XDOC-PARTY-004", "Beneficiary / Assured mismatch can delay bank negotiation.", "Verify assured/endorsement wording against LC & Commercial Invoice.", "Export Documentation Executive"),
+        ]),
+        ("Packing List", "Bill of Lading", [
+            ("package_count", "Package / Carton Count", "CRITICAL", "XDOC-QTY-001", "Manifested carton count on Bill of Lading must match Packing List before customs EGM closure.", "Amend Packing List or request carrier manifest amendment.", "Warehouse & Freight Forwarder"),
+            ("gross_weight", "Gross Weight", "HIGH", "XDOC-QTY-001", "SOLAS VGM and B/L gross weight divergence triggers port gate-in hold.", "Reconcile weighbridge VGM against Packing List and B/L gross weight.", "Freight Forwarder"),
+            ("container_number", "Container Number", "HIGH", "XDOC-PORT-003", "Container identifier discrepancy blocks port release and customs matching.", "Verify seal & container numbers across Packing List and B/L.", "Shipping Line / Logistics"),
         ]),
     ]
 
@@ -383,6 +426,9 @@ def run_transaction_verification(db: Session, tx: Transaction, org: Organisation
     # Run India EXIM compliance checks
     exim_checks = evaluate_india_exim_compliance(db, tx, org)
 
+    # Synchronize LC & Shipment deadlines cleanly
+    sync_transaction_deadlines(db, tx, user_id=user_id)
+
     # Check if any prompt injection was flagged on uploaded documents
     for d in docs:
         if d.prompt_injection_flagged:
@@ -436,3 +482,111 @@ def run_transaction_verification(db: Session, tx: Transaction, org: Organisation
     }
     db.commit()
     return job
+
+
+SIDE_BY_SIDE_FIELDS = [
+    ("exporter_name", "Exporter / Beneficiary"),
+    ("importer_name", "Importer / Applicant / Consignee"),
+    ("currency", "Currency"),
+    ("total_amount", "Amount / LC Limit"),
+    ("quantity", "Quantity"),
+    ("package_count", "Package / Carton Count"),
+    ("gross_weight", "Gross Weight"),
+    ("hs_code", "HS Tariff Code"),
+    ("port_of_loading", "Port of Loading"),
+    ("port_of_discharge", "Port of Discharge"),
+    ("shipment_date", "Shipment / On-Board Date"),
+    ("latest_shipment_date", "LC Latest Shipment Date"),
+    ("lc_expiry_date", "LC Expiry Date"),
+    ("incoterms", "Incoterms"),
+    ("lc_number", "LC Reference"),
+    ("exporter_iec", "Exporter IEC"),
+]
+
+
+def build_side_by_side_matrix(db: Session, tx_id: str) -> Dict[str, Any]:
+    """
+    Upgrade 2: Interactive Side-by-Side Comparison Matrix across LC & all uploaded documents.
+    Returns strictly observed extracted values, page numbers, and evidence snippets — never invented data.
+    """
+    docs = (
+        db.query(Document)
+        .filter(Document.transaction_id == tx_id, Document.deleted_at.is_(None))
+        .order_by(Document.created_at.asc())
+        .all()
+    )
+    lc_rec = db.query(LCRecord).filter(LCRecord.transaction_id == tx_id).first()
+
+    doc_field_map: Dict[str, Dict[str, ExtractedField]] = {}
+    for d in docs:
+        flist = db.query(ExtractedField).filter(ExtractedField.document_id == d.id).all()
+        doc_field_map[d.id] = {f.field_key: f for f in flist}
+
+    lc_ref_values: Dict[str, Optional[str]] = {}
+    if lc_rec:
+        lc_ref_values = {
+            "exporter_name": lc_rec.beneficiary,
+            "importer_name": lc_rec.applicant,
+            "currency": lc_rec.currency,
+            "total_amount": f"{lc_rec.max_amount}" if lc_rec.max_amount is not None else None,
+            "port_of_loading": lc_rec.port_of_loading,
+            "port_of_discharge": lc_rec.port_of_discharge,
+            "latest_shipment_date": lc_rec.latest_shipment_date,
+            "lc_expiry_date": lc_rec.expiry_date,
+            "lc_number": lc_rec.lc_number,
+        }
+
+    findings = db.query(DiscrepancyFinding).filter(DiscrepancyFinding.transaction_id == tx_id).all()
+    rows: List[Dict[str, Any]] = []
+
+    for field_key, label in SIDE_BY_SIDE_FIELDS:
+        cells = []
+        values_seen: List[str] = []
+        for d in docs:
+            f = doc_field_map.get(d.id, {}).get(field_key)
+            val = _active_value(f) if f else None
+            if val:
+                values_seen.append(val)
+            cells.append({
+                "document_id": d.id,
+                "category": d.category,
+                "filename": d.filename,
+                "value": val,
+                "normalized_value": f.normalized_value if f else None,
+                "page_number": f.page_number if f else None,
+                "confidence_tier": f.confidence_tier if f else None,
+                "evidence_snippet": f.evidence_snippet if f else None,
+                "corrected": bool(f and f.corrected_value is not None),
+            })
+
+        lc_val = lc_ref_values.get(field_key)
+        matching_findings = [
+            {"id": fn.id, "code": fn.discrepancy_code, "severity": fn.severity, "title": fn.title}
+            for fn in findings
+            if label.lower() in (fn.field_name or "").lower() or field_key.replace("_", " ") in (fn.title or "").lower()
+        ]
+        if not values_seen and not lc_val:
+            continue
+
+        row_status = "consistent"
+        if matching_findings:
+            row_status = "mismatch"
+        elif len({_clean_text(v) for v in values_seen if v}) > 1:
+            row_status = "review"
+
+        rows.append({
+            "field_key": field_key,
+            "field_label": label,
+            "lc_requirement": lc_val,
+            "status": row_status,
+            "cells": cells,
+            "linked_findings": matching_findings,
+        })
+
+    return {
+        "documents": [
+            {"id": d.id, "category": d.category, "filename": d.filename, "page_count": d.page_count}
+            for d in docs
+        ],
+        "rows": rows,
+    }

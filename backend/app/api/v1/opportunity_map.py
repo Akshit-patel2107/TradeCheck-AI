@@ -8,10 +8,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import OrgContext, get_org_context, record_audit_log
 from app.core.security import sanitize_prompt_fragment
 from app.models import Counterparty, ProductCatalog
+from app.models.global_trade import MarketResearchQuery
+from app.services.global_trade_catalog import (
+    SECTORS_TAXONOMY,
+    resolve_hs_or_clarify,
+    search_global_products,
+)
+from app.services.ntm_compliance_service import get_regulatory_requirements_for_corridor
+from app.services.musafir_trade_expert import answer_universal_trade_query
 from app.services.opportunity_map_data import (
     CACHE_DIR,
     COUNTRY_PROFILES,
@@ -34,8 +43,17 @@ from app.services.opportunity_map_rag import (
     render_decision_report_pdf,
     synthesize_country_ai_summary,
 )
+from app.services.tariff_fta_engine import resolve_tariff_and_agreements
+from app.services.trade_source_adapters import (
+    evaluate_corridor_coverage,
+    fetch_uk_trade_tariff_live,
+    fetch_un_comtrade_live_summary,
+    list_source_registry_items,
+    seed_all_global_trade_intelligence,
+)
 
 router = APIRouter(prefix="/opportunity-map", tags=["Global Opportunity Map"])
+settings = get_settings()
 
 SCENARIO_STORE = CACHE_DIR / "scenarios.json"
 ALERTS_STORE = CACHE_DIR / "alerts.json"
@@ -79,6 +97,12 @@ class LandedCostRequest(BaseModel):
     selling_price_usd: float = Field(ge=0)
     fx_rate_inr: float = Field(default=84.2, gt=0)
     volume_units: float = Field(default=10.0, gt=0)
+    sws_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    antidumping_pct: float = Field(default=0.0, ge=0, le=300)
+    mpf_pct: Optional[float] = Field(default=None, ge=0, le=10)
+    hmf_pct: Optional[float] = Field(default=None, ge=0, le=10)
+    excise_usd: float = Field(default=0.0, ge=0)
+    tax_base_mode: Optional[str] = None
 
 
 class CompareRequest(BaseModel):
@@ -156,6 +180,7 @@ def _resolve_dest_profile(identifier: str) -> Tuple[str, Optional[Dict[str, Any]
 
 @router.get("/catalog")
 def get_opportunity_catalog(ctx: OrgContext = Depends(get_org_context), db: Session = Depends(get_db)):
+    seed_all_global_trade_intelligence(db)
     org_products = (
         db.query(ProductCatalog)
         .filter(ProductCatalog.organisation_id == ctx.organisation.id)
@@ -168,6 +193,8 @@ def get_opportunity_catalog(ctx: OrgContext = Depends(get_org_context), db: Sess
             "name": p.name,
             "hs_code": p.hs_code_candidate or "UNVERIFIED",
             "category": "Workspace Catalog",
+            "sector_code": "J",
+            "sector_name": "Workspace Catalog",
             "unit": "UNIT",
             "base_unit_price_usd": p.default_unit_cost or 120.0,
             "workspace_product": True,
@@ -183,6 +210,10 @@ def get_opportunity_catalog(ctx: OrgContext = Depends(get_org_context), db: Sess
             "name": c["name"],
             "flag": c["flag"],
             "region": c["region"],
+            "customs_territory": c.get("customs_territory", c["name"]),
+            "currency_code": c.get("currency_code", "USD"),
+            "trade_bloc": c.get("trade_bloc", c["region"]),
+            "coverage_status": c.get("coverage_status", "partial"),
             "lat": c["lat"],
             "lng": c["lng"],
             "port": c["port"],
@@ -191,9 +222,74 @@ def get_opportunity_catalog(ctx: OrgContext = Depends(get_org_context), db: Sess
     ]
     return {
         "products": products,
+        "sectors": SECTORS_TAXONOMY,
         "countries": countries,
         "num_id_to_iso3": NUM_ID_TO_ISO3,
         "last_synced": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.get("/products/search")
+def search_products_endpoint(
+    q: str = Query(default=""),
+    sector_code: Optional[str] = Query(default=None),
+    hs_version: str = Query(default="HS2022", pattern="^(HS2017|HS2022)$"),
+    limit: int = Query(default=30, ge=1, le=100),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    data = search_global_products(query=q, sector_code=sector_code, limit=limit)
+    if q:
+        data["resolution"] = resolve_hs_or_clarify(q, hs_version=hs_version)
+    return data
+
+
+@router.get("/source-registry")
+def get_source_registry_endpoint(
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    return {
+        "sources": list_source_registry_items(db),
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.get("/coverage")
+async def get_corridor_coverage_endpoint(
+    product: Optional[str] = Query(default=None),
+    origin: str = Query(default="IND"),
+    destination: str = Query(default="DEU"),
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    resolved_prod = resolve_product(product, db=db, org_id=ctx.organisation.id)
+    dest_iso, _ = _resolve_dest_profile(destination)
+    origin_prof = resolve_origin(origin)
+    live_uk = await fetch_uk_trade_tariff_live(resolved_prod["hs_code"]) if dest_iso == "GBR" else None
+    comtrade_live = await fetch_un_comtrade_live_summary(resolved_prod["hs_code"], dest_iso)
+    t_bundle = resolve_tariff_and_agreements(
+        dest_iso3=dest_iso, origin_iso3=origin_prof["iso3"], hs_code=resolved_prod["hs_code"], live_uk_tariff=live_uk
+    )
+    ntm = get_regulatory_requirements_for_corridor(
+        dest_iso3=dest_iso,
+        sector_code=resolved_prod.get("sector_code", "J"),
+        hs_code=resolved_prod["hs_code"],
+        origin_iso3=origin_prof["iso3"],
+    )
+    return {
+        "product": resolved_prod,
+        "origin": origin_prof["iso3"],
+        "destination": dest_iso,
+        "coverage": evaluate_corridor_coverage(
+            dest_iso3=dest_iso,
+            origin_iso3=origin_prof["iso3"],
+            product_res=resolved_prod,
+            tariff_bundle=t_bundle,
+            ntm_bundle=ntm,
+            comtrade_bundle=comtrade_live,
+        ),
+        "tariff": t_bundle,
+        "regulations": ntm,
     }
 
 
@@ -216,6 +312,11 @@ async def get_opportunity_overview(
     async def _score_country(prof: Dict[str, Any]) -> Dict[str, Any]:
         comtrade = await fetch_un_comtrade_demand(resolved_prod["hs_code"], prof["iso3"], resolved_prod)
         routes = build_logistics_routes(origin_prof, prof)
+        t_bundle = resolve_tariff_and_agreements(
+            dest_iso3=prof["iso3"],
+            origin_iso3=origin_prof["iso3"],
+            hs_code=resolved_prod["hs_code"],
+        )
         sc = compute_weighted_opportunity_score(
             prof=prof,
             comtrade=comtrade,
@@ -226,7 +327,9 @@ async def get_opportunity_overview(
             month=month,
         )
         sea = routes[0]
-        eff_duty = sc.get("effective_duty_pct", prof["mfn_duty_pct"])
+        mfn_val = t_bundle["mfn_duty_pct"] if t_bundle.get("mfn_duty_pct") is not None else prof["mfn_duty_pct"]
+        pref_val = t_bundle["preferential_duty_pct"] if t_bundle.get("preferential_duty_pct") is not None else mfn_val
+        eff_duty = t_bundle["effective_duty_pct"] if t_bundle.get("effective_duty_pct") is not None else sc.get("effective_duty_pct", prof["mfn_duty_pct"])
         news_counts = (
             {"green": 2, "amber": 1, "red": 0}
             if prof["news_pulse"] == "green"
@@ -251,9 +354,11 @@ async def get_opportunity_overview(
             "supply_gap_class": prof["supply_gap_class"],
             "has_genuine_gap": prof["has_genuine_gap"],
             "import_dependency_pct": prof["import_dependency_pct"],
-            "mfn_duty_pct": prof["mfn_duty_pct"],
-            "fta_duty_pct": prof["fta_duty_pct"],
+            "mfn_duty_pct": mfn_val,
+            "fta_duty_pct": pref_val,
             "effective_duty_pct": eff_duty,
+            "coverage_status": t_bundle.get("tariff_coverage_status", prof.get("coverage_status", "partial")),
+            "has_fta": len(t_bundle.get("agreements") or []) > 0,
             "freight_range_usd": sea["range_usd"],
             "freight_basis": sea["cost_basis"],
             "freight_line_style": sea["line_style"],
@@ -261,7 +366,7 @@ async def get_opportunity_overview(
             "estimated_margin_pct": sc.get("estimated_margin_pct", 15.0),
             "news_pulse": prof["news_pulse"],
             "news_counts": news_counts,
-            "sources": ["SRC-UN-COMTRADE", "SRC-WTO-TARIFF", "SRC-FREIGHT-EST"],
+            "sources": ["SRC-UN-COMTRADE", "SRC-WTO-TTD", "SRC-FREIGHT-EST"],
         }
 
     scored = await asyncio.gather(*[_score_country(p) for p in dest_profiles])
@@ -402,10 +507,32 @@ async def get_country_intelligence(
             "cached_at": now_iso,
         }
 
-    comtrade, macro, news = await asyncio.gather(
+    comtrade, macro, news, live_uk_tariff, live_comtrade = await asyncio.gather(
         fetch_un_comtrade_demand(resolved_prod["hs_code"], prof["iso3"], resolved_prod),
         fetch_world_bank_macro(prof["iso3"]),
         fetch_trade_news(resolved_prod["name"], prof["name"], prof["iso3"], timeframe=timeframe),
+        fetch_uk_trade_tariff_live(resolved_prod["hs_code"]) if prof["iso3"] == "GBR" else asyncio.sleep(0, result=None),
+        fetch_un_comtrade_live_summary(resolved_prod["hs_code"], prof["iso3"]),
+    )
+    tariff_bundle = resolve_tariff_and_agreements(
+        dest_iso3=prof["iso3"],
+        origin_iso3=origin_prof["iso3"],
+        hs_code=resolved_prod["hs_code"],
+        live_uk_tariff=live_uk_tariff,
+    )
+    ntm_bundle = get_regulatory_requirements_for_corridor(
+        dest_iso3=prof["iso3"],
+        sector_code=resolved_prod.get("sector_code", "J"),
+        hs_code=resolved_prod["hs_code"],
+        origin_iso3=origin_prof["iso3"],
+    )
+    coverage_matrix = evaluate_corridor_coverage(
+        dest_iso3=prof["iso3"],
+        origin_iso3=origin_prof["iso3"],
+        product_res=resolved_prod,
+        tariff_bundle=tariff_bundle,
+        ntm_bundle=ntm_bundle,
+        comtrade_bundle=live_comtrade,
     )
     routes = build_logistics_routes(origin_prof, prof)
     score_bundle = compute_weighted_opportunity_score(
@@ -418,7 +545,11 @@ async def get_country_intelligence(
         month=month,
     )
 
-    eff_duty = score_bundle.get("effective_duty_pct", prof["mfn_duty_pct"])
+    mfn_pct = tariff_bundle["mfn_duty_pct"] if tariff_bundle.get("mfn_duty_pct") is not None else prof["mfn_duty_pct"]
+    pref_pct = tariff_bundle["preferential_duty_pct"] if tariff_bundle.get("preferential_duty_pct") is not None else mfn_pct
+    eff_duty = tariff_bundle["effective_duty_pct"] if tariff_bundle.get("effective_duty_pct") is not None else score_bundle.get("effective_duty_pct", mfn_pct)
+    vat_pct = tariff_bundle["vat_pct"] if tariff_bundle.get("vat_pct") is not None else prof["import_vat_pct"]
+    score_bundle["effective_duty_pct"] = eff_duty
     news_counts = {
         "green": sum(1 for n in news if n["impact"] == "green"),
         "amber": sum(1 for n in news if n["impact"] == "amber"),
@@ -520,7 +651,7 @@ async def get_country_intelligence(
         chunks=chunks,
     )
 
-    # Default 10-unit prefilled landed cost calculation
+    # Default 10-unit prefilled landed cost calculation with destination customs cascading valuation
     base_purchase = round(float(resolved_prod.get("base_unit_price_usd", 250.0)) * 10.0, 2)
     sea_freight_base = round(sum(routes[0]["range_usd"]) / 2.0, 2)
     suggested_sell = round(base_purchase * 1.44 + sea_freight_base, 2)
@@ -533,13 +664,18 @@ async def get_country_intelligence(
         freight_usd=sea_freight_base,
         insurance_usd=round(base_purchase * 0.0035, 2),
         duty_pct=eff_duty,
-        tax_pct=prof["import_vat_pct"],
+        tax_pct=vat_pct,
         warehousing_usd=150.0,
         destination_transport_usd=260.0,
         selling_price_usd=suggested_sell,
         fx_rate_inr=84.2,
         incoterm="CIF",
         volume_units=10.0,
+        sws_pct=float(tariff_bundle.get("sws_pct") or 0.0),
+        antidumping_pct=float(tariff_bundle.get("antidumping_pct") or 0.0),
+        mpf_pct=float(tariff_bundle.get("mpf_pct") or 0.0),
+        hmf_pct=float(tariff_bundle.get("hmf_pct") or 0.0),
+        tax_base_mode=tariff_bundle.get("tax_base", "cif_plus_duty"),
     )
 
     # Build compliance checklist rows
@@ -635,26 +771,40 @@ async def get_country_intelligence(
         },
         "tariffs_rules": {
             "hs_code": resolved_prod["hs_code"],
-            "mfn_duty_pct": prof["mfn_duty_pct"],
-            "fta_duty_pct": prof["fta_duty_pct"],
+            "mfn_duty_pct": mfn_pct,
+            "fta_duty_pct": pref_pct,
+            "bound_duty_pct": tariff_bundle.get("bound_duty_pct"),
             "effective_duty_pct": eff_duty,
-            "import_vat_pct": prof["import_vat_pct"],
-            "antidumping_pct": prof["antidumping_pct"],
-            "fta_note": prof["fta_note"],
+            "import_vat_pct": vat_pct,
+            "vat_name": tariff_bundle.get("vat_name", f"{prof['name']} VAT/GST"),
+            "tax_base": tariff_bundle.get("tax_base", "cif_plus_duty"),
+            "sws_pct": tariff_bundle.get("sws_pct", 0.0),
+            "mpf_pct": tariff_bundle.get("mpf_pct", 0.0),
+            "hmf_pct": tariff_bundle.get("hmf_pct", 0.0),
+            "antidumping_pct": tariff_bundle.get("antidumping_pct", 0.0),
+            "remedies": tariff_bundle.get("remedies", []),
+            "agreements": tariff_bundle.get("agreements", []),
+            "fta_note": tariff_bundle.get("fta_note", prof["fta_note"]),
+            "ntm_measures": ntm_bundle.get("all_measures", []),
+            "regulation_coverage_status": ntm_bundle.get("regulation_coverage_status", "partial"),
+            "tariff_coverage_status": tariff_bundle.get("tariff_coverage_status", "partial"),
+            "data_classification": tariff_bundle.get("data_classification", "indicative"),
+            "source_authority": tariff_bundle.get("source_authority", prof.get("official_customs_portal_name")),
+            "source_url": tariff_bundle.get("source_url", prof.get("official_customs_portal_url")),
             "export_restrictions": "Verify DGFT SCOMET / export policy schedule prior to dispatch.",
-            "quotas_licensing": "No blanket quantitative quota flagged; importer license/EORI/RADAR required at destination.",
+            "quotas_licensing": "Check destination TRQ allocations and importer registration (EORI / IEC / SABER / FDA).",
             "sanctions_status": "Clear under baseline UN/OFAC/EU screening (run counterparty-level sanctions check before contract).",
             "certifications": prof["certifications"],
             "packaging_rules": prof["packaging_rules"],
             "mandatory_docs": prof["mandatory_docs"],
             "checklist": checklist,
-            "effective_date": prof["data_vintage"],
-            "verification_status": "indicative_requires_broker_confirmation",
+            "effective_date": tariff_bundle.get("last_verified", prof["data_vintage"]),
+            "verification_status": "verified_reference" if tariff_bundle.get("tariff_coverage_status") == "available" else "indicative_requires_broker_confirmation",
             "customs_disclaimer": (
                 "MANDATORY CUSTOMS DISCLAIMER: Duty rates, FTA eligibility, and certification checklists are indicative pre-submission "
-                "guidance only. Confirm binding 8-digit ITC-HS / destination tariff schedules with a licensed Customs Broker (CHA) and official customs portal."
+                "guidance only. Confirm binding 8/10-digit ITC-HS / destination tariff schedules with a licensed Customs Broker (CHA) and official customs portal."
             ),
-            "source_id": "SRC-WTO-TARIFF",
+            "source_id": "SRC-UK-TARIFF" if prof["iso3"] == "GBR" and (live_uk_tariff or {}).get("status") == "live_ok" else "SRC-WTO-TTD",
         },
         "logistics": routes,
         "cost_profit": {
@@ -667,13 +817,17 @@ async def get_country_intelligence(
                 "freight_usd": sea_freight_base,
                 "insurance_usd": round(base_purchase * 0.0035, 2),
                 "duty_pct": eff_duty,
-                "tax_pct": prof["import_vat_pct"],
+                "tax_pct": vat_pct,
                 "warehousing_usd": 150.0,
                 "destination_transport_usd": 260.0,
                 "selling_price_usd": suggested_sell,
                 "fx_rate_inr": 84.2,
                 "incoterm": "CIF",
                 "volume_units": 10.0,
+                "sws_pct": float(tariff_bundle.get("sws_pct") or 0.0),
+                "mpf_pct": float(tariff_bundle.get("mpf_pct") or 0.0),
+                "hmf_pct": float(tariff_bundle.get("hmf_pct") or 0.0),
+                "tax_base_mode": tariff_bundle.get("tax_base", "cif_plus_duty"),
             },
             "calculated": default_cost,
         },
@@ -702,7 +856,13 @@ async def get_country_intelligence(
             "confidence": score_bundle["confidence"],
             "why_this_score": score_bundle["why_this_score"],
             "sources": sources_list,
-            "missing_or_outdated": score_bundle["why_this_score"]["missing_or_outdated_data"],
+            "missing_or_outdated": list(dict.fromkeys([
+                *score_bundle["why_this_score"]["missing_or_outdated_data"],
+                *coverage_matrix.get("missing_or_unverified", []),
+            ])),
+            "coverage_matrix": coverage_matrix,
+            "live_comtrade_status": live_comtrade.get("status") if live_comtrade else "not_queried",
+            "live_uk_tariff_status": live_uk_tariff.get("status") if live_uk_tariff else "not_applicable",
         },
         "cached_at": now_iso,
     }
@@ -710,6 +870,11 @@ async def get_country_intelligence(
 
 @router.post("/landed-cost")
 def calculate_landed_cost_endpoint(payload: LandedCostRequest, ctx: OrgContext = Depends(get_org_context)):
+    dest_up = payload.destination_iso3.upper()
+    sws = payload.sws_pct if payload.sws_pct is not None else (10.0 if dest_up == "IND" else 0.0)
+    mpf = payload.mpf_pct if payload.mpf_pct is not None else (0.3464 if dest_up == "USA" else 0.0)
+    hmf = payload.hmf_pct if payload.hmf_pct is not None else (0.125 if dest_up == "USA" else 0.0)
+    t_mode = payload.tax_base_mode or ("cif_plus_duty_plus_sws" if dest_up == "IND" else ("cif" if dest_up == "USA" else "cif_plus_duty"))
     return compute_landed_cost_breakdown(
         purchase_price_usd=payload.purchase_price_usd,
         packaging_usd=payload.packaging_usd,
@@ -726,6 +891,12 @@ def calculate_landed_cost_endpoint(payload: LandedCostRequest, ctx: OrgContext =
         fx_rate_inr=payload.fx_rate_inr,
         incoterm=payload.incoterm,
         volume_units=payload.volume_units,
+        sws_pct=sws,
+        antidumping_pct=payload.antidumping_pct,
+        mpf_pct=mpf,
+        hmf_pct=hmf,
+        excise_usd=payload.excise_usd,
+        tax_base_mode=t_mode,
     )
 
 
@@ -865,7 +1036,7 @@ async def ask_musafir_from_map(
         context_obj = {"product": resolved_prod["name"], "origin": origin_prof["name"], "destination": dest_iso, "limited_data": True}
 
     llm = await _call_gemini_json(
-        model="gemini-2.5-flash",
+        model=settings.GEMINI_MODEL or "gemini-3.5-flash-lite",
         system_prompt=(
             "You are MUSAFIR, TradeCheck AI's Trade Consultant inside the Global Opportunity Map. "
             "Answer in 2-3 concise sentences using ONLY the supplied context JSON. Cite source tags like [SRC-UN-COMTRADE], [SRC-WTO-TARIFF], [SRC-FREIGHT-EST]. "
@@ -876,6 +1047,28 @@ async def ask_musafir_from_map(
     )
     if llm:
         return {**llm.model_dump(), "provider": "gemini_flash"}
+
+    expert_ans = await answer_universal_trade_query(
+        query=payload.question,
+        style="en",
+        explicit_product=resolved_prod.get("id") if resolved_prod.get("hs_code") != "UNRESOLVED" else None,
+        explicit_origin=origin_prof["iso3"],
+        explicit_destination=dest_prof["iso3"] if dest_prof else dest_iso,
+    )
+    if expert_ans:
+        src_tags = list(dict.fromkeys([
+            *(s["source"] for s in expert_ans.get("sources", [])),
+            "SRC-UN-COMTRADE",
+            "SRC-WTO-TTD",
+            "SRC-FREIGHT-EST",
+        ]))
+        return {
+            "answer": expert_ans["answer"],
+            "cited_sources": src_tags,
+            "confidence": context_obj.get("confidence", 85) if dest_prof else 28,
+            "provider": "universal_trade_expert",
+            "card": expert_ans.get("card"),
+        }
 
     if not dest_prof:
         return {
@@ -888,10 +1081,10 @@ async def ask_musafir_from_map(
         "answer": (
             f"For {resolved_prod['name']} from {origin_prof['name']} to {dest_prof['name']}, annual import demand is "
             f"${context_obj['demand_usd_m']}M (+{dest_prof['demand_growth_pct']}% YoY) [SRC-UN-COMTRADE] with "
-            f"{context_obj['fta_duty_pct']}% preferential / {dest_prof['mfn_duty_pct']}% MFN duty [SRC-WTO-TARIFF] and indicative ocean transit of "
+            f"{context_obj['fta_duty_pct']}% preferential / {dest_prof['mfn_duty_pct']}% MFN duty [SRC-WTO-TTD] and indicative ocean transit of "
             f"~{context_obj['sea_days']} days (${context_obj['sea_freight_range_usd'][0]}–${context_obj['sea_freight_range_usd'][1]} estimate) [SRC-FREIGHT-EST]."
         ),
-        "cited_sources": ["SRC-UN-COMTRADE", "SRC-WTO-TARIFF", "SRC-FREIGHT-EST"],
+        "cited_sources": ["SRC-UN-COMTRADE", "SRC-WTO-TTD", "SRC-FREIGHT-EST"],
         "confidence": context_obj["confidence"],
         "provider": "deterministic_grounded",
     }

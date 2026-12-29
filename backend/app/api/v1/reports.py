@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -41,9 +44,14 @@ def list_org_reports(ctx: OrgContext = Depends(get_org_context), db: Session = D
     return [_serialize_report(r, tx.reference_code) for r, tx in rows]
 
 
+class ReportCreateRequest(BaseModel):
+    report_type: str = "verification_report"
+
+
 @router.post("/transactions/{tx_id}/reports", status_code=status.HTTP_201_CREATED)
 def create_transaction_report(
     tx_id: str,
+    payload: Optional[ReportCreateRequest] = Body(default=None),
     ctx: OrgContext = Depends(require_permission("report:generate")),
     db: Session = Depends(get_db),
 ):
@@ -54,7 +62,8 @@ def create_transaction_report(
     )
     if not tx:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found.")
-    rep = generate_verification_pdf_report(db, tx, ctx.organisation, ctx.user.id)
+    rtype = payload.report_type if payload else "verification_report"
+    rep = generate_verification_pdf_report(db, tx, ctx.organisation, ctx.user.id, report_type=rtype)
     record_audit_log(
         db,
         organisation_id=ctx.organisation.id,
@@ -62,7 +71,7 @@ def create_transaction_report(
         action="report.generated",
         resource_type="report",
         resource_id=rep.id,
-        details={"audit_reference": rep.audit_reference},
+        details={"audit_reference": rep.audit_reference, "report_type": rep.report_type},
     )
     db.commit()
     return _serialize_report(rep, tx.reference_code)

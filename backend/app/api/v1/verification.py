@@ -68,6 +68,7 @@ def list_transaction_findings(
     return [
         {
             "id": f.id,
+            "discrepancy_code": f.discrepancy_code,
             "category": f.category,
             "severity": f.severity,
             "match_status": f.match_status,
@@ -120,9 +121,11 @@ def get_transaction_lc(
             "id": rec.id,
             "lc_number": rec.lc_number,
             "issuing_bank": rec.issuing_bank,
+            "advising_bank": rec.advising_bank,
             "applicant": rec.applicant,
             "beneficiary": rec.beneficiary,
             "expiry_date": rec.expiry_date,
+            "expiry_place": rec.expiry_place,
             "latest_shipment_date": rec.latest_shipment_date,
             "presentation_period_days": rec.presentation_period_days,
             "currency": rec.currency,
@@ -134,7 +137,13 @@ def get_transaction_lc(
             "port_of_discharge": rec.port_of_discharge,
             "goods_description": rec.goods_description,
             "required_documents": rec.required_documents,
+            "required_certificates": rec.required_certificates,
+            "shipping_conditions": rec.shipping_conditions,
+            "insurance_requirements": rec.insurance_requirements,
+            "special_conditions": rec.special_conditions,
+            "applicable_rules": rec.applicable_rules,
             "checklist_results": rec.checklist_results,
+            "feasibility_findings": rec.feasibility_findings,
             "rule_standard_note": rec.rule_standard_note,
         }
     }
@@ -155,11 +164,13 @@ def list_org_lc_records(ctx: OrgContext = Depends(get_org_context), db: Session 
             "reference_code": tx.reference_code,
             "lc_number": rec.lc_number,
             "issuing_bank": rec.issuing_bank,
+            "advising_bank": rec.advising_bank,
             "currency": rec.currency,
             "max_amount": rec.max_amount,
             "expiry_date": rec.expiry_date,
             "latest_shipment_date": rec.latest_shipment_date,
             "checklist_results": rec.checklist_results,
+            "feasibility_findings": rec.feasibility_findings,
             "rule_standard_note": rec.rule_standard_note,
             "is_demo": tx.is_demo,
         }

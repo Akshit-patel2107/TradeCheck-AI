@@ -739,6 +739,28 @@ export function RightIntelligencePanel({
             {/* TAB 4: TARIFFS & RULES */}
             {activeTab === "tariffs_rules" && detail.tariffs_rules && (
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                  <span className={`tc-chip px-2 py-0.5 font-mono font-semibold uppercase ${
+                    detail.tariffs_rules.tariff_coverage_status === "available"
+                      ? "bg-[#E6F5F2] text-[#0D9488]"
+                      : "bg-[#EEF2FF] text-[#4338CA]"
+                  }`}>
+                    Coverage: {(detail.tariffs_rules.tariff_coverage_status || "partial").replace(/_/g, " ")}
+                  </span>
+                  {detail.tariffs_rules.source_url && (
+                    <a
+                      href={detail.tariffs_rules.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[#0D9488] hover:underline truncate max-w-[180px]"
+                      title={detail.tariffs_rules.source_authority}
+                    >
+                      <span className="truncate">{detail.tariffs_rules.source_authority || "Official Portal"}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </a>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-3 gap-2">
                   <div className={`rounded-xl border p-2.5 ${subCls}`}>
                     <p className={`text-[10px] ${mutedCls}`}>MFN Duty</p>
@@ -749,17 +771,76 @@ export function RightIntelligencePanel({
                     <p className="mt-0.5 font-mono text-sm font-semibold text-[#14B8A6] tabular-nums">{detail.tariffs_rules.fta_duty_pct}%</p>
                   </div>
                   <div className={`rounded-xl border p-2.5 ${subCls}`}>
-                    <p className={`text-[10px] ${mutedCls}`}>Import VAT/GST</p>
+                    <p className={`text-[10px] ${mutedCls}`}>Import VAT/IGST</p>
                     <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums">{detail.tariffs_rules.import_vat_pct}%</p>
                   </div>
                 </div>
 
                 <div className={`rounded-xl border p-3 space-y-1.5 ${subCls}`}>
-                  <p className="font-semibold font-mono text-[11px]">HS {detail.tariffs_rules.hs_code} · AD/CVD: {detail.tariffs_rules.antidumping_pct}%</p>
+                  <p className="font-semibold font-mono text-[11px]">
+                    HS {detail.tariffs_rules.hs_code} · Base: {(detail.tariffs_rules.tax_base || "cif_plus_duty").replace(/_/g, " ")}
+                  </p>
                   <p>{detail.tariffs_rules.fta_note}</p>
+                  {detail.tariffs_rules.vat_name && (
+                    <p className={mutedCls}><strong>Tax Rule:</strong> {detail.tariffs_rules.vat_name}</p>
+                  )}
                   <p className={mutedCls}><strong>Packaging:</strong> {detail.tariffs_rules.packaging_rules}</p>
-                  <p className={mutedCls}><strong>Quotas/Sanctions:</strong> {detail.tariffs_rules.quotas_licensing} · {detail.tariffs_rules.sanctions_status}</p>
                 </div>
+
+                {detail.tariffs_rules.agreements && detail.tariffs_rules.agreements.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="font-semibold text-xs">Trade Agreements &amp; Rules of Origin</p>
+                    {detail.tariffs_rules.agreements.map((ag) => (
+                      <div key={ag.code} className={`rounded-xl border p-2.5 space-y-1 ${subCls}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[11px]">{ag.name}</span>
+                          <span className="tc-chip bg-[#14B8A6]/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0D9488] shrink-0">
+                            {ag.agreement_type}
+                          </span>
+                        </div>
+                        <p className={`text-[10px] ${mutedCls}`}>
+                          <strong>Origin Rule ({ag.applicable_rule_of_origin.criterion_type}):</strong> {ag.applicable_rule_of_origin.product_specific_rule}
+                        </p>
+                        <p className={`font-mono text-[10px] ${mutedCls}`}>
+                          CoO Form: {ag.applicable_rule_of_origin.required_coo_form}
+                        </p>
+                        <p className="text-[10px] text-[#4338CA]">{ag.eligibility_warning}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {detail.tariffs_rules.remedies && detail.tariffs_rules.remedies.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="font-semibold text-xs text-[#B91C1C]">Trade Remedies &amp; Carbon / Quota Alerts</p>
+                    {detail.tariffs_rules.remedies.map((rem, rIdx) => (
+                      <div key={rIdx} className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-2.5 text-[10px] text-[#991B1B] space-y-0.5">
+                        <p className="font-semibold">{rem.title}</p>
+                        <p>{rem.rate_display}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {detail.tariffs_rules.ntm_measures && detail.tariffs_rules.ntm_measures.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="font-semibold text-xs">Sector Non-Tariff Measures (NTMs)</p>
+                    {detail.tariffs_rules.ntm_measures.map((ntm, nIdx) => (
+                      <div key={nIdx} className={`rounded-xl border p-2.5 space-y-1 ${subCls}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-[11px] leading-snug">{ntm.title}</span>
+                          <span className={`tc-chip px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
+                            ntm.mandatory_level === "mandatory" ? "bg-[#FEF2F2] text-[#B91C1C]" : "bg-[#EEF2FF] text-[#4338CA]"
+                          }`}>
+                            {ntm.mandatory_level}
+                          </span>
+                        </div>
+                        <p className={`text-[10px] leading-relaxed ${mutedCls}`}>{ntm.summary}</p>
+                        <p className={`font-mono text-[9px] ${mutedCls}`}>Authority: {ntm.authority_name}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -942,6 +1023,17 @@ export function RightIntelligencePanel({
                     <div>Landed (INR): <strong>₹{liveCost.total_landed_cost_inr.toLocaleString()}</strong></div>
                     <div>Duty Paid: <strong>${liveCost.import_duty_usd.toLocaleString()}</strong></div>
                     <div>Import Tax: <strong>${liveCost.import_taxes_usd.toLocaleString()}</strong></div>
+                    {(liveCost.sws_amount_usd ?? 0) > 0 && (
+                      <div>India SWS: <strong>${liveCost.sws_amount_usd?.toLocaleString()}</strong></div>
+                    )}
+                    {((liveCost.mpf_usd ?? 0) > 0 || (liveCost.hmf_usd ?? 0) > 0) && (
+                      <div>US MPF+HMF: <strong>${((liveCost.mpf_usd || 0) + (liveCost.hmf_usd || 0)).toFixed(2)}</strong></div>
+                    )}
+                    {liveCost.taxable_customs_base_usd !== undefined && (
+                      <div className="col-span-2 text-[10px] opacity-80">
+                        Tax Base ({(liveCost.tax_base_formula || "cif_plus_duty").replace(/_/g, " ")}): ${liveCost.taxable_customs_base_usd.toLocaleString()}
+                      </div>
+                    )}
                     <div>Gross Profit: <strong className="text-[#14B8A6]">${liveCost.gross_profit_usd.toLocaleString()}</strong></div>
                     <div>Margin: <strong className="text-[#14B8A6]">{liveCost.profit_margin_pct}%</strong></div>
                     <div className="col-span-2">Break-Even / Unit: <strong>${liveCost.break_even_price_usd.toLocaleString()}</strong></div>
@@ -1119,6 +1211,20 @@ export function RightIntelligencePanel({
                   ))}
                 </div>
 
+                {detail.sources_confidence.coverage_matrix && (
+                  <div className={`rounded-xl border p-3 space-y-1.5 text-[10px] ${subCls}`}>
+                    <p className="font-semibold text-[11px]">Corridor Coverage Matrix</p>
+                    <div className="grid grid-cols-3 gap-1.5 font-mono uppercase">
+                      <div>Tariff: <strong>{detail.sources_confidence.coverage_matrix.tariff_coverage_status}</strong></div>
+                      <div>NTM: <strong>{detail.sources_confidence.coverage_matrix.regulation_coverage_status}</strong></div>
+                      <div>Stats: <strong>{detail.sources_confidence.coverage_matrix.stats_coverage_status}</strong></div>
+                    </div>
+                    <p className={mutedCls}>
+                      Stats Feed: {detail.sources_confidence.coverage_matrix.source_freshness?.stats_source || "UN Comtrade"}
+                    </p>
+                  </div>
+                )}
+
                 {detail.sources_confidence.missing_or_outdated.length > 0 && (
                   <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-3 text-[11px] text-[#3730A3] space-y-1">
                     <p className="font-semibold">Missing / Outdated Data Notices</p>
@@ -1169,7 +1275,7 @@ export function RightIntelligencePanel({
     <>
       {/* Desktop Right Collapsible Floating Drawer */}
       {!open ? (
-        <div className="pointer-events-none hidden lg:flex fixed top-[74px] right-3 z-20">
+        <div className="pointer-events-none hidden lg:flex fixed top-[168px] 2xl:top-[116px] right-3 z-20">
           <button
             type="button"
             onClick={onToggleOpen}
@@ -1191,7 +1297,7 @@ export function RightIntelligencePanel({
       ) : (
         <aside
           aria-label="Country Intelligence Contextual Panel"
-          className="pointer-events-none hidden lg:flex fixed top-[74px] bottom-[108px] right-3 w-[310px] shrink-0 flex-col z-20 transition-all duration-300"
+          className="pointer-events-none hidden lg:flex fixed top-[168px] 2xl:top-[116px] bottom-[96px] right-3 w-[310px] shrink-0 flex-col z-20 transition-all duration-300"
         >
           <div
             style={{ backdropFilter: "blur(20px)" }}

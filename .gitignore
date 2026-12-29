@@ -34,3 +34,8 @@ backend/.env
 Thumbs.db
 .vscode/
 .idea/
+
+# Large Local Demo Video Recordings
+TRADECHECK_AI_DEMO/*.mp4
+*.db-wal
+*.db-shm

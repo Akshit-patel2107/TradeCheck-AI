@@ -1,0 +1,35 @@
+TRADECHECK AI — 10/10 COMPETITION MASTER SUBMISSION REPORT (TEAM TITAN)
+=============================================================================
+
+1. FINAL DELIVERABLES & VERIFIED MEDIA METRICS
+----------------------------------------------
+- Output Directory: C:\Users\akshi\OneDrive\Desktop\TRADECHECK-AI\TRADECHECK_AI_DEMO\
+  1) TRADECHECK_AI_FINAL_DEMO.mp4
+     - Resolution & Aspect: 1920 x 1080 (16:9), full-bleed (zero URL bar, zero taskbar, zero debug overlays)
+     - Frame Rate & Codec: 30 fps CFR, H.264 High Profile (`yuv420p`, 1965 kb/s)
+     - Audio Stream: AAC LC Stereo 44.1 kHz (192 kb/s) — `-14 LUFS` targeted neural voiceover (`kokoro:am_michael`), ambient music ducked under narration, subtle UI click/alert/success SFX (`mean_volume: -17.2 dB`, `max_volume: -0.8 dB`)
+     - Duration: 00:02:07.50 (`127.50s` — strictly within the `02:15` competition target)
+     - File Size: 34,525,479 bytes (~32.9 MB)
+  2) TRADECHECK_AI_RAW_RECORDING.mp4
+     - Base continuous 1080p desktop capture (`26,733,454` bytes) + surgical pickup clips (`pickup_a_pdf.mp4` rendered from generated PDF via Chrome PDFium / `pypdfium2`, `pickup_c_hs.mp4`, `pickup_d_germany.mp4`).
+  3) DEMO_FEATURE_COVERAGE.txt (this report)
+
+2. POST-PRODUCTION & PICKUP UPGRADES APPLIED
+--------------------------------------------
+1. Reordered Hook (`00:00.00 - 00:10.77`): Opens directly on the `CRITICAL` `On-Board Shipment Date vs LC Latest Shipment Date` card (`128%` zoom) with sequential animated highlight boxes on `LC 2026-11-25`, `BL 2026-12-02 (+7 DAYS)`, and `Operational Impact` + alert SFX, cutting into port reach-stacker footage. Overlapping bottom badge removed.
+2. Solution Intro (`00:10.77 - 00:20.71`): Homepage hero (`GLOBAL TRADE. ZERO ROOM FOR ERROR.`) -> `EXPLORE WORKSPACE`, trimming out Command Centre `33%` / `0` score tiles straight into the populated Transactions workspace.
+3. Upload & Auto-Classification (`00:20.71 - 00:33.83`): Sped modal typing (`175%`), preserved clean `Demo Documents` picker and all 5 green `processed` classifications (`Commercial Invoice`, `Packing List`, `Bill of Lading`, `Purchase Order`, `Letter of Credit`) with SHA-256 duplicate protection.
+4. Extraction & Evidence (`00:33.83 - 00:42.21`): `130%` zoom onto `Bill of Lading — Structured Fields` with teal highlight on `Page 1 · HIGH (92%)` & verbatim `Evidence:` proof.
+5. Run Verification (`00:42.21 - 00:51.90`): Animated progressive pill (`Running Cross-Document + EXIM Checks... -> 3 Discrepancies Detected... -> 8 Discrepancies Found · RISK CRITICAL`) + alert SFX.
+6. Animated Hero Discrepancies & Proof Beat (`00:51.90 - 01:11.72`): Sequential highlight boxes on `LC 2026-11-25`, `BL 2026-12-02`, `Operational Impact`, and `Recommended Next Action` (`RECOMMENDED FIX GUIDANCE`, positioned above `36px` captions without collision), followed by the dedicated split-card Proof Beat (`MANUAL CHECK: Hours, error-prone` vs `TRADECHECK AI: One Click · 8 Findings · Evidence-Linked`).
+7. One-Click PDF + Opened Report Scroll (`01:11.72 - 01:22.81`): Triggered `Generate PDF Report` / `Download PDF` on `TC-202612-E8735`, then cut to **Clip A** (`TradeCheck_Verification_Report.pdf`, audit ref `TCA-RPT-20261217-F91041`) scrolling smoothly through summary, `RISK: CRITICAL`, and the `2026-12-02 vs 2026-11-25` finding.
+8. Versioned Rule Registry (`01:22.81 - 01:30.85`): Sped scroll across `DGFT`, `CBIC`, `ICEGATE`, `RBI`, and `UCP 600 / ISBP 821` reference categories with bottom-left hover URL masked.
+9. MUSAFIR Multilingual Copilot (`01:30.85 - 01:40.24`): `150%` zoomed crop onto grounded Hinglish `[CRITICAL]` discrepancy findings with dark vignette isolating key lines (`by text` phrasing used accurately).
+10. HS Lookup & Clean Germany Panel (`01:40.24 - 01:53.04`): Replaced empty `(0)` catalog with **Clip C** (`73072100 — Tube or pipe fittings of stainless steel: flanges`, `Saved Product Catalog (2)`), followed by **Clip D** (`124%` focus on 3D Globe + `DE Germany · Tariffs & Rules`: `MFN Duty 3.7%`, `Import VAT/GST 19%`, zero country hover popup).
+11. Redesigned End Card (`01:53.04 - 02:05.60`): Graphic closing slate displaying `TRADECHECK AI`, `"Catch the mistake before the bank does."`, `"Built for exporters, forwarders, CHAs, and trade finance teams."`, `"BUILT BY TEAM TITAN"`, verified repository URL (`github.com/Akshit-patel2107/TradeCheck-AI`), and scannable QR code.
+
+3. PRIVACY & HONEST AUDIT VERIFICATION
+--------------------------------------
+- Personal email redacted cleanly across sidebar frames (`Trade Ops · Verified`); verification banner dismissed via UI; Chrome `localhost:3000` address bar and `--no-sandbox` banner removed; zero `.gemini` system paths exposed.
+- Zero application source files (`backend/`, `frontend/`, `prompts/`) modified (`git status --short` shows only `TRADECHECK_AI_DEMO/`).
+- Honest Claim Check: Kept `"UCP 600-mapped checks"`, `"indicative HS codes"`, qualitative `"Hours"` vs `"One click · 8 findings"`, and `"by text"` for MUSAFIR (because live Tavus/cloud LLM voice remained offline during session checks).

@@ -54,6 +54,9 @@ export default function ReportsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-semibold text-sm text-slate-900">{r.audit_reference}</span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-semibold">
+                        {(r.summary_payload?.report_title || r.report_type || "verification_report").replace(/_/g, " ")}
+                      </span>
                       {r.is_demo && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
                           DEMO

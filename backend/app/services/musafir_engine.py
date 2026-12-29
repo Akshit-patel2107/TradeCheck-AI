@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import logging
 import re
 from datetime import datetime, timezone
@@ -10,6 +11,7 @@ from app.core.config import get_settings
 from app.core.deps import OrgContext, record_audit_log
 from app.core.security import ROLE_PERMISSIONS
 from app.services.multilingual_nlp import MultilingualAnalysis, detect_multilingual_profile
+from app.services.musafir_trade_expert import answer_universal_trade_query
 from app.services.musafir_structured import (
     EMPTY_DOCS_SPOKEN,
     compute_document_verification_state,
@@ -330,6 +332,8 @@ def _detect_conversation_expression(
     content: str,
 ) -> str:
     low = content.lower()
+    if tool_context.get("trade_expert_answered") and not (intents & {"shipments", "receivables", "documents_discrepancies"}):
+        return "explanatory"
     sd = tool_context.get("shipments") or {}
     rd = tool_context.get("receivables") or {}
     dd = tool_context.get("documents_and_discrepancies") or {}
@@ -1188,6 +1192,38 @@ def run_musafir_turn(
     structured_resp = None
     llm_error_notice: Optional[str] = None
     extra_llm_tools: List[Dict[str, Any]] = []
+    precomputed_trade_reply = None
+    is_workspace_status_q = any(
+        k in norm_low
+        for k in ["my shipment", "shipments", "overdue", "receivable", "unpaid", "discrepancy", "invoice", "packing list", "bill of lading", "letter of credit", "business overview"]
+    )
+    if not is_pure_switch and not is_workspace_status_q:
+        try:
+            _hist_strs = [m["content"] for m in history[:-1]]
+            try:
+                _loop = asyncio.get_running_loop()
+            except RuntimeError:
+                _loop = None
+            if _loop and _loop.is_running():
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _pool:
+                    precomputed_trade_reply = _pool.submit(
+                        lambda: asyncio.run(answer_universal_trade_query(query=user_text, style=style, history_texts=_hist_strs))
+                    ).result(timeout=8.0)
+            else:
+                precomputed_trade_reply = asyncio.run(answer_universal_trade_query(query=user_text, style=style, history_texts=_hist_strs))
+        except Exception:
+            precomputed_trade_reply = None
+
+    if precomputed_trade_reply:
+        tool_context["universal_trade_intelligence"] = precomputed_trade_reply["answer"]
+        if precomputed_trade_reply.get("card"):
+            tool_context["guidance_card"] = precomputed_trade_reply["card"]
+        if precomputed_trade_reply.get("sources"):
+            citations.extend(precomputed_trade_reply["sources"])
+        if precomputed_trade_reply.get("tool_log"):
+            tool_calls_log.append(precomputed_trade_reply["tool_log"])
+        tool_context["trade_expert_answered"] = True
+
     if not is_pure_switch:
         try:
             loop = asyncio.get_running_loop()
@@ -1195,6 +1231,9 @@ def run_musafir_turn(
             loop = None
         if loop and loop.is_running():
             structured_resp, provider_used, llm_error_notice, extra_llm_tools = (None, "deterministic_workspace_engine", None, [])
+        elif precomputed_trade_reply is not None:
+            # Grounded Universal Trade Intelligence Expert reply preserves verified HS, MFN, MPF/SWS/IGST, and official sources verbatim
+            structured_resp, provider_used, llm_error_notice, extra_llm_tools = (None, "universal_trade_expert", None, [])
         else:
             structured_resp, provider_used, llm_error_notice, extra_llm_tools = asyncio.run(
                 _try_llm_response_async(
@@ -1489,12 +1528,15 @@ def run_musafir_turn(
                 ))
 
         concept_reply = _trade_concept_explanation(nlp, norm_low)
-        if concept_reply:
+        trade_intel_reply = precomputed_trade_reply
+        if trade_intel_reply:
+            parts.insert(0, trade_intel_reply["answer"])
+        elif concept_reply:
             if not parts or "gst_calculation" in intents or "import_duty" in intents or "hs_code" in intents or "import_workflow" in intents or any(k in norm_low for k in ["exporter", "calculate", "fob", "cif", "ebrc", "ucp"]):
                 parts.insert(0, concept_reply)
 
         mkt_text, mkt_card = _market_and_compliance_guidance(style, low, norm_low, active_ctx)
-        if mkt_text:
+        if mkt_text and not tool_context.get("trade_expert_answered"):
             if mkt_card:
                 tool_context["guidance_card"] = mkt_card
             if not parts:
@@ -1533,10 +1575,11 @@ def run_musafir_turn(
 
         llm_answer = sanitize_user_facing_text("\n\n".join(parts))
 
-    # Server hard guard on empty-documents queries
-    if vstate["documents_count"] == 0 and (
+    # Server hard guard on empty-documents queries (skip when answering general global trade/regulatory questions)
+    if vstate["documents_count"] == 0 and not tool_context.get("trade_expert_answered") and (
         "documents_discrepancies" in intents
-        or any(k in norm_low for k in ["discrepancy", "compliant", "compliance", "verified", "document", "missing"])
+        or any(k in norm_low for k in ["discrepancy", "verified", "document", "missing"])
+        or ("compliance" in norm_low and not any(k in norm_low for k in ["export", "import", "germany", "uae", "usa", "uk", "saudi", "china", "fda", "saber", "cbam"]))
     ):
         llm_answer, _empty_card = enforce_empty_docs_safety(llm_answer, vstate, style)
 
@@ -1643,6 +1686,27 @@ async def run_musafir_turn_async(
             requested_lang=requested_lang,
             voice_language=voice_language,
         )
+
+    is_workspace_status_q = any(
+        k in user_text.lower()
+        for k in ["my shipment", "shipments", "overdue", "receivable", "unpaid", "discrepancy", "invoice", "packing list", "bill of lading", "letter of credit", "business overview"]
+    )
+    if not is_workspace_status_q:
+        precomputed_trade = await answer_universal_trade_query(
+            query=user_text,
+            style=style,
+            history_texts=[m.content[:400] for m in prior_msgs[-8:]],
+        )
+        if precomputed_trade:
+            return run_musafir_turn(
+                db=db,
+                ctx=ctx,
+                conv=conv,
+                user_text=user_text,
+                input_mode=input_mode,
+                requested_lang=requested_lang,
+                voice_language=voice_language,
+            )
 
     vstate = compute_document_verification_state(db, ctx.organisation.id, conv.context_transaction_id)
     user_msg = MusafirMessage(

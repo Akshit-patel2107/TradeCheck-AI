@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import OrgContext, get_org_context, record_audit_log, require_permission
 from app.core.security import sanitize_prompt_fragment
+from app.services.global_trade_catalog import resolve_hs_or_clarify, search_global_products
 from app.services.multilingual_nlp import detect_multilingual_profile
 from app.models import (
     Counterparty,
@@ -248,7 +249,21 @@ def create_product(payload: ProductCreate, ctx: OrgContext = Depends(require_per
 
 @router.post("/trade-intel/hs-assist")
 def hs_classification_assist(payload: HSAssistRequest, ctx: OrgContext = Depends(get_org_context)):
-    return _build_hs_candidates(payload)
+    res = _build_hs_candidates(payload)
+    res["global_resolution"] = resolve_hs_or_clarify(payload.product_name)
+    return res
+
+
+@router.get("/trade-intel/hs/resolve")
+def resolve_global_hs_endpoint(
+    q: str = Query(..., min_length=1),
+    hs_version: str = Query(default="HS2022", pattern="^(HS2017|HS2022)$"),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return {
+        "resolution": resolve_hs_or_clarify(q, hs_version=hs_version),
+        "matches": search_global_products(query=q, limit=12)["items"],
+    }
 
 
 @router.get("/trade-intel/market-research")

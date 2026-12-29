@@ -381,8 +381,13 @@ export default function GlobalOpportunityMapPage() {
       .filter((c) => c.name.toLowerCase().includes(q) || c.iso3.toLowerCase().includes(q))
       .slice(0, 5);
     const matchedProducts = (catalog?.products || [])
-      .filter((p) => p.name.toLowerCase().includes(q) || p.hs_code.toLowerCase().includes(q))
-      .slice(0, 4);
+      .filter((p: any) =>
+        p.name.toLowerCase().includes(q) ||
+        p.hs_code.toLowerCase().includes(q) ||
+        String(p.sector_name || "").toLowerCase().includes(q) ||
+        String(p.category || "").toLowerCase().includes(q)
+      )
+      .slice(0, 6);
     return { countries: matchedCountries, products: matchedProducts };
   }, [topSearch, overview?.all_countries, catalog?.products]);
 
@@ -539,10 +544,21 @@ export default function GlobalOpportunityMapPage() {
                   : "border-slate-900/10 bg-[#F8FAFC] text-[#0F1D33]"
               }`}
             >
-              {(catalog?.products || []).map((p) => (
-                <option key={p.id} value={p.id} className="text-slate-900">
-                  {p.name} ({p.hs_code})
-                </option>
+              {Object.entries(
+                (catalog?.products || []).reduce<Record<string, CatalogProduct[]>>((acc, item: any) => {
+                  const sec = item.sector_name || item.category || "Traded Goods";
+                  acc[sec] = acc[sec] || [];
+                  acc[sec].push(item);
+                  return acc;
+                }, {})
+              ).map(([secLabel, items]) => (
+                <optgroup key={secLabel} label={secLabel} className="text-slate-900 font-semibold">
+                  {items.map((p) => (
+                    <option key={p.id} value={p.id} className="text-slate-900 font-normal">
+                      {p.name} ({p.hs_code})
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
 

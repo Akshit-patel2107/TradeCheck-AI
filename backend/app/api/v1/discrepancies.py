@@ -34,6 +34,7 @@ def list_org_discrepancies(ctx: OrgContext = Depends(get_org_context), db: Sessi
     return [
         {
             "id": f.id,
+            "discrepancy_code": f.discrepancy_code,
             "transaction_id": tx.id,
             "reference_code": tx.reference_code,
             "severity": f.severity,
